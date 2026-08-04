@@ -1,0 +1,191 @@
+import Image from "next/image";
+import Link from "next/link";
+
+import { createClient } from "@/lib/supabase/server";
+
+const inputClass =
+  "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50";
+
+export default async function AlbumsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
+  const params = await searchParams;
+  const q = typeof params.q === "string" ? params.q.trim() : "";
+  const artistFilter = typeof params.artist === "string" ? params.artist : "";
+  const yearFilter = typeof params.year === "string" ? params.year : "";
+
+  const supabase = await createClient();
+  const [{ data: albums, error }, { data: artists }] = await Promise.all([
+    supabase
+      .from("albums")
+      .select(
+        "id, title, album_type, release_date, cover_image_url, artist_id",
+      )
+      .order("release_date", { ascending: false, nullsFirst: false }),
+    supabase.from("artists").select("id, name"),
+  ]);
+
+  const artistNameById = new Map(
+    (artists ?? []).map((artist) => [artist.id, artist.name]),
+  );
+
+  const allAlbums = albums ?? [];
+  const artistIdsWithAlbums = new Set(allAlbums.map((album) => album.artist_id));
+  const artistOptions = (artists ?? [])
+    .filter((artist) => artistIdsWithAlbums.has(artist.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const yearOptions = [
+    ...new Set(
+      allAlbums
+        .map((album) =>
+          album.release_date
+            ? new Date(album.release_date).getFullYear()
+            : null,
+        )
+        .filter((year): year is number => year !== null),
+    ),
+  ].sort((a, b) => b - a);
+
+  const filteredAlbums = allAlbums.filter((album) => {
+    if (artistFilter && album.artist_id !== artistFilter) return false;
+    if (yearFilter) {
+      const year = album.release_date
+        ? new Date(album.release_date).getFullYear().toString()
+        : "";
+      if (year !== yearFilter) return false;
+    }
+    if (q) {
+      const artistName = artistNameById.get(album.artist_id) ?? "";
+      const haystack = `${album.title} ${artistName}`.toLowerCase();
+      if (!haystack.includes(q.toLowerCase())) return false;
+    }
+    return true;
+  });
+
+  const hasActiveFilter = Boolean(q || artistFilter || yearFilter);
+
+  return (
+    <div className="flex flex-1 flex-col gap-6 px-6 py-8">
+      <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
+        앨범
+      </h1>
+
+      <form className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="q" className="text-sm text-zinc-700 dark:text-zinc-300">
+            검색
+          </label>
+          <input
+            id="q"
+            name="q"
+            type="text"
+            placeholder="앨범 제목 또는 아티스트"
+            defaultValue={q}
+            className={inputClass}
+          />
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="artist"
+            className="text-sm text-zinc-700 dark:text-zinc-300"
+          >
+            아티스트
+          </label>
+          <select
+            id="artist"
+            name="artist"
+            defaultValue={artistFilter}
+            className={inputClass}
+          >
+            <option value="">전체</option>
+            {artistOptions.map((artist) => (
+              <option key={artist.id} value={artist.id}>
+                {artist.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="year"
+            className="text-sm text-zinc-700 dark:text-zinc-300"
+          >
+            발매연도
+          </label>
+          <select
+            id="year"
+            name="year"
+            defaultValue={yearFilter}
+            className={inputClass}
+          >
+            <option value="">전체</option>
+            {yearOptions.map((year) => (
+              <option key={year} value={year}>
+                {year}
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="submit"
+          className="rounded-md bg-black px-4 py-2 text-sm text-white dark:bg-white dark:text-black"
+        >
+          검색
+        </button>
+        {hasActiveFilter ? (
+          <Link
+            href="/albums"
+            className="text-sm text-zinc-500 underline dark:text-zinc-500"
+          >
+            초기화
+          </Link>
+        ) : null}
+      </form>
+
+      {error ? (
+        <p className="text-red-600 dark:text-red-400">{error.message}</p>
+      ) : allAlbums.length === 0 ? (
+        <p className="text-zinc-500 dark:text-zinc-500">
+          등록된 앨범이 없습니다.
+        </p>
+      ) : filteredAlbums.length === 0 ? (
+        <p className="text-zinc-500 dark:text-zinc-500">
+          조건에 맞는 앨범이 없습니다.
+        </p>
+      ) : (
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+          {filteredAlbums.map((album) => (
+            <Link
+              key={album.id}
+              href={`/albums/${album.id}`}
+              className="flex flex-col gap-2"
+            >
+              <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
+                {album.cover_image_url ? (
+                  <Image
+                    src={album.cover_image_url}
+                    alt={album.title}
+                    fill
+                    unoptimized
+                    className="object-cover"
+                  />
+                ) : null}
+              </div>
+              <div className="flex flex-col">
+                <span className="truncate text-sm font-medium text-black dark:text-zinc-50">
+                  {album.title}
+                </span>
+                <span className="truncate text-xs text-zinc-500 dark:text-zinc-500">
+                  {artistNameById.get(album.artist_id) ?? "-"} ·{" "}
+                  {album.album_type}
+                </span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

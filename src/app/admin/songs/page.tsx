@@ -1,0 +1,77 @@
+import Link from "next/link";
+
+import { SEASON_LABEL } from "@/lib/labels";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function AdminSongsPage() {
+  const supabase = await createClient();
+  const { data: songs, error } = await supabase
+    .from("songs")
+    .select("id, title, genre, season, bpm")
+    .order("title");
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
+          곡 관리
+        </h1>
+        <Link
+          href="/admin/songs/new"
+          className="rounded-md bg-black px-4 py-2 text-sm text-white dark:bg-white dark:text-black"
+        >
+          + 곡 추가
+        </Link>
+      </div>
+
+      {error ? (
+        <p className="text-red-600 dark:text-red-400">{error.message}</p>
+      ) : songs.length === 0 ? (
+        <p className="text-zinc-500 dark:text-zinc-500">
+          등록된 곡이 없습니다.
+        </p>
+      ) : (
+        <table className="w-full max-w-3xl border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+              <th className="py-2 font-medium">곡 제목</th>
+              <th className="py-2 font-medium">장르</th>
+              <th className="py-2 font-medium">계절</th>
+              <th className="py-2 font-medium">BPM</th>
+              <th className="py-2 font-medium"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {songs.map((song) => (
+              <tr
+                key={song.id}
+                className="border-b border-zinc-100 dark:border-zinc-900"
+              >
+                <td className="py-2 text-black dark:text-zinc-50">
+                  {song.title}
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {song.genre ?? "-"}
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {song.season ? SEASON_LABEL[song.season] : "-"}
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {song.bpm ?? "-"}
+                </td>
+                <td className="py-2 text-right">
+                  <Link
+                    href={`/admin/songs/${song.id}/edit`}
+                    className="text-black underline dark:text-zinc-50"
+                  >
+                    수정
+                  </Link>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}

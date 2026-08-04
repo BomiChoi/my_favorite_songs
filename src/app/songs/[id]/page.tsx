@@ -1,0 +1,195 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+
+import { toggleSongFavorite } from "@/app/actions";
+import { SEASON_LABEL } from "@/lib/labels";
+import { createClient } from "@/lib/supabase/server";
+
+export default async function SongDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const [{ data: song }, { data: lyricistsRaw }, { data: composersRaw }, { data: tracksRaw }] =
+    await Promise.all([
+      supabase
+        .from("songs")
+        .select(
+          "id, title, lyrics, song_key, bpm, genre, season, refreshing_dark_score, exciting_wistful_score",
+        )
+        .eq("id", id)
+        .single(),
+      supabase
+        .from("lyricists")
+        .select("artist_id, credit_order")
+        .eq("song_id", id)
+        .order("credit_order"),
+      supabase
+        .from("composers")
+        .select("artist_id, credit_order")
+        .eq("song_id", id)
+        .order("credit_order"),
+      supabase
+        .from("album_tracks")
+        .select("album_id, is_title")
+        .eq("song_id", id),
+    ]);
+
+  if (!song) {
+    notFound();
+  }
+
+  const isFavorited = user
+    ? Boolean(
+        (
+          await supabase
+            .from("song_favorites")
+            .select("id")
+            .eq("user_id", user.id)
+            .eq("song_id", id)
+            .maybeSingle()
+        ).data,
+      )
+    : false;
+
+  const creditArtistIds = [
+    ...new Set([
+      ...(lyricistsRaw ?? []).map((credit) => credit.artist_id),
+      ...(composersRaw ?? []).map((credit) => credit.artist_id),
+    ]),
+  ];
+  const { data: creditArtists } = creditArtistIds.length
+    ? await supabase.from("artists").select("id, name").in("id", creditArtistIds)
+    : { data: [] };
+  const artistNameById = new Map(
+    (creditArtists ?? []).map((artist) => [artist.id, artist.name]),
+  );
+
+  const albumIds = (tracksRaw ?? []).map((track) => track.album_id);
+  const { data: albumsRaw } = albumIds.length
+    ? await supabase.from("albums").select("id, title, artist_id").in("id", albumIds)
+    : { data: [] };
+  const albumArtistIds = [
+    ...new Set((albumsRaw ?? []).map((album) => album.artist_id)),
+  ];
+  const { data: albumArtists } = albumArtistIds.length
+    ? await supabase.from("artists").select("id, name").in("id", albumArtistIds)
+    : { data: [] };
+  const albumArtistNameById = new Map(
+    (albumArtists ?? []).map((artist) => [artist.id, artist.name]),
+  );
+  const albumById = new Map((albumsRaw ?? []).map((album) => [album.id, album]));
+
+  const lyricistNames = (lyricistsRaw ?? []).map(
+    (credit) => artistNameById.get(credit.artist_id) ?? "(삭제된 아티스트)",
+  );
+  const composerNames = (composersRaw ?? []).map(
+    (credit) => artistNameById.get(credit.artist_id) ?? "(삭제된 아티스트)",
+  );
+
+  return (
+    <div className="flex flex-1 flex-col gap-6 px-6 py-8">
+      <div className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
+          {song.title}
+        </h1>
+        {lyricistNames.length || composerNames.length ? (
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
+            {lyricistNames.length ? `작사 ${lyricistNames.join(", ")}` : null}
+            {lyricistNames.length && composerNames.length ? " · " : null}
+            {composerNames.length ? `작곡 ${composerNames.join(", ")}` : null}
+          </p>
+        ) : null}
+        {user ? (
+          <form action={toggleSongFavorite.bind(null, id, isFavorited)}>
+            <button
+              type="submit"
+              className="mt-1 w-fit rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-black dark:border-zinc-700 dark:text-zinc-50"
+            >
+              {isFavorited ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
+            </button>
+          </form>
+        ) : (
+          <Link
+            href="/login"
+            className="mt-1 w-fit text-sm text-zinc-500 underline dark:text-zinc-500"
+          >
+            로그인하면 즐겨찾기할 수 있어요
+          </Link>
+        )}
+      </div>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+        <dt>조성</dt>
+        <dd>{song.song_key ?? "-"}</dd>
+        <dt>BPM</dt>
+        <dd>{song.bpm ?? "-"}</dd>
+        <dt>장르</dt>
+        <dd>{song.genre ?? "-"}</dd>
+        <dt>계절</dt>
+        <dd>{song.season ? SEASON_LABEL[song.season] : "-"}</dd>
+        <dt>청량-다크 점수</dt>
+        <dd>{song.refreshing_dark_score ?? "-"}</dd>
+        <dt>신남-아련 점수</dt>
+        <dd>{song.exciting_wistful_score ?? "-"}</dd>
+      </dl>
+
+      {(tracksRaw ?? []).length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
+            수록 앨범
+          </h2>
+          <ul className="flex flex-col gap-1 text-sm">
+            {(tracksRaw ?? []).map((track) => {
+              const albumInfo = albumById.get(track.album_id);
+              return (
+                <li key={track.album_id}>
+                  {albumInfo?.artist_id ? (
+                    <Link
+                      href={`/artists/${albumInfo.artist_id}`}
+                      className="text-zinc-600 hover:underline dark:text-zinc-400"
+                    >
+                      {albumArtistNameById.get(albumInfo.artist_id) ?? "-"}
+                    </Link>
+                  ) : (
+                    <span className="text-zinc-600 dark:text-zinc-400">-</span>
+                  )}{" "}
+                  ·{" "}
+                  <Link
+                    href={`/albums/${track.album_id}`}
+                    className="text-black hover:underline dark:text-zinc-50"
+                  >
+                    {albumInfo?.title ?? "-"}
+                  </Link>
+                  {track.is_title ? (
+                    <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-xs text-white dark:bg-white dark:text-black">
+                      타이틀
+                    </span>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
+      {song.lyrics ? (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
+            가사
+          </h2>
+          <p className="whitespace-pre-line text-sm text-zinc-700 dark:text-zinc-300">
+            {song.lyrics}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}

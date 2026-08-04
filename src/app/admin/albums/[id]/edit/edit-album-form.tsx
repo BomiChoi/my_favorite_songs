@@ -1,0 +1,64 @@
+"use client";
+
+import { useActionState } from "react";
+
+import { deleteAlbum, updateAlbum, type AlbumFormState } from "../../actions";
+import { AlbumForm } from "../../album-form";
+
+const initialState: AlbumFormState = { error: null };
+
+type Album = {
+  id: string;
+  artist_id: string;
+  title: string;
+  album_type: string;
+  album_number: number | null;
+  release_date: string | null;
+  cover_image_url: string | null;
+  agency: string | null;
+  distributor: string | null;
+  country: string | null;
+};
+
+export function EditAlbumForm({
+  album,
+  artistOptions,
+}: {
+  album: Album;
+  artistOptions: { id: string; name: string }[];
+}) {
+  const updateAlbumWithId = updateAlbum.bind(null, album.id);
+  const [state, formAction, isPending] = useActionState(
+    updateAlbumWithId,
+    initialState,
+  );
+
+  return (
+    <div className="flex flex-col gap-6">
+      <AlbumForm
+        formAction={formAction}
+        error={state.error}
+        isPending={isPending}
+        submitLabel="저장"
+        artistOptions={artistOptions}
+        defaultValues={album}
+      />
+
+      <form
+        action={deleteAlbum.bind(null, album.id)}
+        onSubmit={(event) => {
+          if (!confirm(`정말 "${album.title}"을(를) 삭제할까요?`)) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <button
+          type="submit"
+          className="text-sm text-red-600 underline dark:text-red-400"
+        >
+          삭제
+        </button>
+      </form>
+    </div>
+  );
+}
