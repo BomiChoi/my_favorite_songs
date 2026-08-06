@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+
+import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
+import { ARTIST_TYPE_LABEL } from "@/lib/labels";
 
 import type { CreditFormState } from "./credit-actions";
 
@@ -12,6 +15,8 @@ type CreditRow = {
 };
 
 const initialState: CreditFormState = { error: null };
+const inputClass =
+  "rounded-md border border-zinc-300 bg-white px-3 py-2 text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50";
 
 export function CreditManager({
   title,
@@ -37,6 +42,7 @@ export function CreditManager({
     boundAdd,
     initialState,
   );
+  const [isNewArtist, setIsNewArtist] = useState(false);
 
   const sortedCredits = credits
     .slice()
@@ -95,7 +101,10 @@ export function CreditManager({
             name="artist_id"
             required
             defaultValue=""
-            className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            onChange={(event) =>
+              setIsNewArtist(event.target.value === NEW_OPTION_VALUE)
+            }
+            className={inputClass}
           >
             <option value="" disabled>
               선택하세요
@@ -105,8 +114,43 @@ export function CreditManager({
                 {artist.name}
               </option>
             ))}
+            <option value={NEW_OPTION_VALUE}>+ 새 아티스트 추가</option>
           </select>
         </div>
+
+        {isNewArtist ? (
+          <>
+            <div className="flex flex-col gap-1">
+              <label className="text-sm text-zinc-700 dark:text-zinc-300">
+                새 아티스트 이름
+              </label>
+              <input
+                name="new_artist_name"
+                type="text"
+                required
+                className={inputClass}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-sm text-zinc-700 dark:text-zinc-300">
+                활동유형
+              </label>
+              <select
+                name="new_artist_type"
+                required
+                defaultValue="solo"
+                className={inputClass}
+              >
+                {Object.entries(ARTIST_TYPE_LABEL).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
+        ) : null}
+
         <div className="flex flex-col gap-1">
           <label className="text-sm text-zinc-700 dark:text-zinc-300">
             순서

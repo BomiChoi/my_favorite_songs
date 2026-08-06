@@ -29,7 +29,7 @@ export default async function FavoritesPage() {
   const songIds = (songFavs ?? []).map((fav) => fav.song_id);
   const favoriteArtistIds = (artistFavs ?? []).map((fav) => fav.artist_id);
 
-  const [{ data: albums }, { data: songs }, { data: artists }, { data: favoriteArtists }] =
+  const [{ data: albums }, { data: songs }, { data: artists }, { data: favoriteArtists }, { data: agencies }] =
     await Promise.all([
       albumIds.length
         ? supabase
@@ -44,13 +44,17 @@ export default async function FavoritesPage() {
       favoriteArtistIds.length
         ? supabase
             .from("artists")
-            .select("id, name, type, agency")
+            .select("id, name, type, agency_id")
             .in("id", favoriteArtistIds)
         : Promise.resolve({ data: [] as never[] }),
+      supabase.from("agencies").select("id, name"),
     ]);
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
+  );
+  const agencyNameById = new Map(
+    (agencies ?? []).map((agency) => [agency.id, agency.name]),
   );
 
   return (
@@ -94,7 +98,9 @@ export default async function FavoritesPage() {
                     {ARTIST_TYPE_LABEL[artist.type] ?? artist.type}
                   </td>
                   <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                    {artist.agency ?? "-"}
+                    {artist.agency_id
+                      ? (agencyNameById.get(artist.agency_id) ?? "-")
+                      : "-"}
                   </td>
                 </tr>
               ))}

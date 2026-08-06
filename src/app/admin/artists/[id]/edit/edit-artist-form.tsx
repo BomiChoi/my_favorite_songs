@@ -10,12 +10,21 @@ const initialState: ArtistFormState = { error: null };
 type Artist = {
   id: string;
   name: string;
+  real_name: string | null;
   type: string;
-  agency: string | null;
+  gender: string | null;
+  birth_date: string | null;
+  agency_id: string | null;
   debut_date: string | null;
 };
 
-export function EditArtistForm({ artist }: { artist: Artist }) {
+export function EditArtistForm({
+  artist,
+  agencyOptions,
+}: {
+  artist: Artist;
+  agencyOptions: { id: string; name: string }[];
+}) {
   const updateArtistWithId = updateArtist.bind(null, artist.id);
   const [state, formAction, isPending] = useActionState(
     updateArtistWithId,
@@ -29,6 +38,7 @@ export function EditArtistForm({ artist }: { artist: Artist }) {
         error={state.error}
         isPending={isPending}
         submitLabel="저장"
+        agencyOptions={agencyOptions}
         defaultValues={artist}
       />
 

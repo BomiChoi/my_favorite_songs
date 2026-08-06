@@ -3,6 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
+import {
+  parseStagedTracks,
+  resolveOptionalAgencyId,
+  resolveSongIdsForTracks,
+} from "@/app/admin/_lib/quick-create";
 import { createClient } from "@/lib/supabase/server";
 
 const COVER_BUCKET = "album-covers";
@@ -19,10 +25,12 @@ type ParsedAlbum =
         album_type: string;
         album_number: number | null;
         release_date: string | null;
-        agency: string | null;
-        distributor: string | null;
         country: string | null;
       };
+      agencyId: string | null;
+      newAgencyName: string | null;
+      distributorId: string | null;
+      newDistributorName: string | null;
     }
   | { ok: false; error: string };
 
@@ -35,6 +43,10 @@ function parseAlbumForm(formData: FormData): ParsedAlbum {
   const title = formData.get("title");
   const albumType = formData.get("album_type");
   const albumNumberRaw = formData.get("album_number");
+  const agencyIdRaw = formData.get("agency_id");
+  const newAgencyName = formData.get("new_agency_name");
+  const distributorIdRaw = formData.get("distributor_id");
+  const newDistributorName = formData.get("new_distributor_name");
 
   if (typeof artistId !== "string" || !artistId) {
     return { ok: false, error: "아티스트를 선택해주세요." };
@@ -55,6 +67,19 @@ function parseAlbumForm(formData: FormData): ParsedAlbum {
     albumNumber = parsedNumber;
   }
 
+  const isNewAgency = agencyIdRaw === NEW_OPTION_VALUE;
+  if (isNewAgency && (typeof newAgencyName !== "string" || !newAgencyName.trim())) {
+    return { ok: false, error: "새 기획사 이름을 입력해주세요." };
+  }
+
+  const isNewDistributor = distributorIdRaw === NEW_OPTION_VALUE;
+  if (
+    isNewDistributor &&
+    (typeof newDistributorName !== "string" || !newDistributorName.trim())
+  ) {
+    return { ok: false, error: "새 발매사 이름을 입력해주세요." };
+  }
+
   return {
     ok: true,
     value: {
@@ -63,10 +88,20 @@ function parseAlbumForm(formData: FormData): ParsedAlbum {
       album_type: albumType.trim(),
       album_number: albumNumber,
       release_date: asNullableString(formData.get("release_date")),
-      agency: asNullableString(formData.get("agency")),
-      distributor: asNullableString(formData.get("distributor")),
       country: asNullableString(formData.get("country")),
     },
+    agencyId:
+      !isNewAgency && typeof agencyIdRaw === "string" && agencyIdRaw
+        ? agencyIdRaw
+        : null,
+    newAgencyName: isNewAgency ? (newAgencyName as string).trim() : null,
+    distributorId:
+      !isNewDistributor && typeof distributorIdRaw === "string" && distributorIdRaw
+        ? distributorIdRaw
+        : null,
+    newDistributorName: isNewDistributor
+      ? (newDistributorName as string).trim()
+      : null,
   };
 }
 
@@ -116,20 +151,58 @@ export async function createAlbum(
   const parsed = parseAlbumForm(formData);
   if (!parsed.ok) return { error: parsed.error };
 
+  const tracks = parseStagedTracks(formData.get("tracks"));
+  if (!tracks.ok) return { error: tracks.error };
+
   const supabase = await createClient();
 
   const albumId = crypto.randomUUID();
   const upload = await uploadCoverIfProvided(supabase, albumId, formData);
   if (!upload.ok) return { error: upload.error };
 
+  const resolvedSongs = await resolveSongIdsForTracks(
+    supabase,
+    tracks.value,
+    parsed.value.artist_id,
+  );
+  if (!resolvedSongs.ok) return { error: resolvedSongs.error };
+
+  const resolvedAgency = await resolveOptionalAgencyId(supabase, {
+    agencyId: parsed.agencyId,
+    newName: parsed.newAgencyName,
+  });
+  if (!resolvedAgency.ok) return { error: resolvedAgency.error };
+
+  const resolvedDistributor = await resolveOptionalAgencyId(supabase, {
+    agencyId: parsed.distributorId,
+    newName: parsed.newDistributorName,
+  });
+  if (!resolvedDistributor.ok) return { error: resolvedDistributor.error };
+
   const { error } = await supabase.from("albums").insert({
     id: albumId,
     ...parsed.value,
+    agency_id: resolvedAgency.id,
+    distributor_id: resolvedDistributor.id,
     cover_image_url: upload.url,
   });
 
   if (error) {
     return { error: `저장에 실패했습니다: ${error.message}` };
+  }
+
+  if (tracks.value.length > 0) {
+    const { error: tracksError } = await supabase.from("album_tracks").insert(
+      tracks.value.map((entry, index) => ({
+        album_id: albumId,
+        song_id: resolvedSongs.ids[index],
+        track_number: entry.track_number,
+        is_title: entry.is_title,
+      })),
+    );
+    if (tracksError) {
+      return { error: `수록곡 저장에 실패했습니다: ${tracksError.message}` };
+    }
   }
 
   revalidatePath("/admin/albums");
@@ -149,10 +222,24 @@ export async function updateAlbum(
   const upload = await uploadCoverIfProvided(supabase, id, formData);
   if (!upload.ok) return { error: upload.error };
 
+  const resolvedAgency = await resolveOptionalAgencyId(supabase, {
+    agencyId: parsed.agencyId,
+    newName: parsed.newAgencyName,
+  });
+  if (!resolvedAgency.ok) return { error: resolvedAgency.error };
+
+  const resolvedDistributor = await resolveOptionalAgencyId(supabase, {
+    agencyId: parsed.distributorId,
+    newName: parsed.newDistributorName,
+  });
+  if (!resolvedDistributor.ok) return { error: resolvedDistributor.error };
+
   const { error } = await supabase
     .from("albums")
     .update({
       ...parsed.value,
+      agency_id: resolvedAgency.id,
+      distributor_id: resolvedDistributor.id,
       ...(upload.url ? { cover_image_url: upload.url } : {}),
     })
     .eq("id", id);

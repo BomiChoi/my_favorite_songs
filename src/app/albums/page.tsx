@@ -1,6 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
 
+import { toggleAlbumFavorite } from "@/app/actions";
+import { FavoriteButton } from "@/app/favorite-button";
 import { createClient } from "@/lib/supabase/server";
 
 const inputClass =
@@ -17,19 +19,28 @@ export default async function AlbumsPage({
   const yearFilter = typeof params.year === "string" ? params.year : "";
 
   const supabase = await createClient();
-  const [{ data: albums, error }, { data: artists }] = await Promise.all([
-    supabase
-      .from("albums")
-      .select(
-        "id, title, album_type, release_date, cover_image_url, artist_id",
-      )
-      .order("release_date", { ascending: false, nullsFirst: false }),
-    supabase.from("artists").select("id, name"),
-  ]);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const [{ data: albums, error }, { data: artists }, { data: favs }] =
+    await Promise.all([
+      supabase
+        .from("albums")
+        .select(
+          "id, title, album_type, release_date, cover_image_url, artist_id",
+        )
+        .order("release_date", { ascending: false, nullsFirst: false }),
+      supabase.from("artists").select("id, name"),
+      user
+        ? supabase.from("album_favorites").select("album_id").eq("user_id", user.id)
+        : Promise.resolve({ data: [] as { album_id: string }[] }),
+    ]);
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
   );
+  const favoritedIds = new Set((favs ?? []).map((fav) => fav.album_id));
 
   const allAlbums = albums ?? [];
   const artistIdsWithAlbums = new Set(allAlbums.map((album) => album.artist_id));
@@ -157,32 +168,42 @@ export default async function AlbumsPage({
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {filteredAlbums.map((album) => (
-            <Link
-              key={album.id}
-              href={`/albums/${album.id}`}
-              className="flex flex-col gap-2"
-            >
-              <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
-                {album.cover_image_url ? (
-                  <Image
-                    src={album.cover_image_url}
-                    alt={album.title}
-                    fill
-                    unoptimized
-                    className="object-cover"
-                  />
-                ) : null}
+            <div key={album.id} className="relative flex flex-col gap-2">
+              <Link href={`/albums/${album.id}`} className="flex flex-col gap-2">
+                <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
+                  {album.cover_image_url ? (
+                    <Image
+                      src={album.cover_image_url}
+                      alt={album.title}
+                      fill
+                      unoptimized
+                      className="object-cover"
+                    />
+                  ) : null}
+                </div>
+                <div className="flex flex-col">
+                  <span className="truncate text-sm font-medium text-black dark:text-zinc-50">
+                    {album.title}
+                  </span>
+                  <span className="truncate text-xs text-zinc-500 dark:text-zinc-500">
+                    {artistNameById.get(album.artist_id) ?? "-"} ·{" "}
+                    {album.album_type}
+                  </span>
+                </div>
+              </Link>
+              <div className="absolute right-2 top-2">
+                <FavoriteButton
+                  isFavorited={favoritedIds.has(album.id)}
+                  isLoggedIn={Boolean(user)}
+                  toggleAction={toggleAlbumFavorite.bind(
+                    null,
+                    album.id,
+                    favoritedIds.has(album.id),
+                  )}
+                  className="flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-base leading-none shadow dark:bg-black/70 dark:text-zinc-50"
+                />
               </div>
-              <div className="flex flex-col">
-                <span className="truncate text-sm font-medium text-black dark:text-zinc-50">
-                  {album.title}
-                </span>
-                <span className="truncate text-xs text-zinc-500 dark:text-zinc-500">
-                  {artistNameById.get(album.artist_id) ?? "-"} ·{" "}
-                  {album.album_type}
-                </span>
-              </div>
-            </Link>
+            </div>
           ))}
         </div>
       )}

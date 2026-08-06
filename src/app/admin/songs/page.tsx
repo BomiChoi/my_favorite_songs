@@ -5,10 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminSongsPage() {
   const supabase = await createClient();
-  const { data: songs, error } = await supabase
-    .from("songs")
-    .select("id, title, genre, season, bpm")
-    .order("title");
+  const [{ data: songs, error }, { data: artists }] = await Promise.all([
+    supabase
+      .from("songs")
+      .select("id, title, artist_id, genre, season, bpm")
+      .order("title"),
+    supabase.from("artists").select("id, name"),
+  ]);
+
+  const artistNameById = new Map(
+    (artists ?? []).map((artist) => [artist.id, artist.name]),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -35,6 +42,7 @@ export default async function AdminSongsPage() {
           <thead>
             <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
               <th className="py-2 font-medium">곡 제목</th>
+              <th className="py-2 font-medium">아티스트</th>
               <th className="py-2 font-medium">장르</th>
               <th className="py-2 font-medium">계절</th>
               <th className="py-2 font-medium">BPM</th>
@@ -49,6 +57,9 @@ export default async function AdminSongsPage() {
               >
                 <td className="py-2 text-black dark:text-zinc-50">
                   {song.title}
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {artistNameById.get(song.artist_id) ?? "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
                   {song.genre ?? "-"}

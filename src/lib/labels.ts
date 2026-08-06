@@ -11,18 +11,24 @@ export const SEASON_LABEL: Record<string, string> = {
   winter: "겨울",
 };
 
+export const GENDER_LABEL: Record<string, string> = {
+  male: "남성",
+  female: "여성",
+  other: "기타",
+};
+
 const PITCH_CLASSES = [
   "C",
-  "C#",
+  "C#(D♭)",
   "D",
-  "D#",
+  "D#(E♭)",
   "E",
   "F",
-  "F#",
+  "F#(G♭)",
   "G",
-  "G#",
+  "G#(A♭)",
   "A",
-  "A#",
+  "A#(B♭)",
   "B",
 ];
 

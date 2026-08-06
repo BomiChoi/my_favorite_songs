@@ -9,6 +9,14 @@ export default function AdminHome() {
       <ul className="flex flex-col gap-2">
         <li>
           <Link
+            href="/admin/agencies"
+            className="text-black underline dark:text-zinc-50"
+          >
+            기획사 관리
+          </Link>
+        </li>
+        <li>
+          <Link
             href="/admin/artists"
             className="text-black underline dark:text-zinc-50"
           >

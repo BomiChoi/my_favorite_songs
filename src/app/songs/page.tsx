@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { toggleSongFavorite } from "@/app/actions";
+import { FavoriteButton } from "@/app/favorite-button";
 import { SEASON_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
@@ -19,58 +21,42 @@ export default async function SongsPage({
   const titleOnly = params.title_only === "on";
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
   const [
     { data: songs, error },
     { data: tracks },
-    { data: albums },
     { data: artists },
+    { data: favs },
   ] = await Promise.all([
     supabase
       .from("songs")
-      .select("id, title, genre, season, bpm")
+      .select("id, title, artist_id, genre, season, bpm")
       .order("title"),
-    supabase.from("album_tracks").select("song_id, album_id, is_title"),
-    supabase.from("albums").select("id, artist_id"),
+    supabase.from("album_tracks").select("song_id, is_title"),
     supabase.from("artists").select("id, name"),
+    user
+      ? supabase.from("song_favorites").select("song_id").eq("user_id", user.id)
+      : Promise.resolve({ data: [] as { song_id: string }[] }),
   ]);
+
+  const favoritedIds = new Set((favs ?? []).map((fav) => fav.song_id));
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
   );
-  const artistIdByAlbumId = new Map(
-    (albums ?? []).map((album) => [album.id, album.artist_id]),
-  );
 
-  const artistIdsBySongId = new Map<string, Set<string>>();
-  const titleSongIds = new Set<string>();
-  for (const track of tracks ?? []) {
-    const artistId = artistIdByAlbumId.get(track.album_id);
-    if (artistId) {
-      const ids = artistIdsBySongId.get(track.song_id) ?? new Set<string>();
-      ids.add(artistId);
-      artistIdsBySongId.set(track.song_id, ids);
-    }
-    if (track.is_title) {
-      titleSongIds.add(track.song_id);
-    }
-  }
-  const artistsBySongId = new Map(
-    [...artistIdsBySongId.entries()].map(([songId, ids]) => [
-      songId,
-      [...ids]
-        .map((id) => {
-          const name = artistNameById.get(id);
-          return name ? { id, name } : null;
-        })
-        .filter((entry): entry is { id: string; name: string } => entry !== null),
-    ]),
+  const titleSongIds = new Set(
+    (tracks ?? []).filter((track) => track.is_title).map((track) => track.song_id),
   );
 
   const allSongs = songs ?? [];
   const genreOptions = [
     ...new Set(allSongs.map((song) => song.genre).filter((g): g is string => Boolean(g))),
   ].sort();
-  const songArtistIds = new Set([...artistIdsBySongId.values()].flatMap((s) => [...s]));
+  const songArtistIds = new Set(allSongs.map((song) => song.artist_id));
   const artistOptions = (artists ?? [])
     .filter((artist) => songArtistIds.has(artist.id))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -79,14 +65,10 @@ export default async function SongsPage({
     if (genreFilter && song.genre !== genreFilter) return false;
     if (seasonFilter && song.season !== seasonFilter) return false;
     if (titleOnly && !titleSongIds.has(song.id)) return false;
-    if (artistFilter && !artistIdsBySongId.get(song.id)?.has(artistFilter)) {
-      return false;
-    }
+    if (artistFilter && song.artist_id !== artistFilter) return false;
     if (q) {
-      const names = (artistsBySongId.get(song.id) ?? [])
-        .map((a) => a.name)
-        .join(" ");
-      const haystack = `${song.title} ${names}`.toLowerCase();
+      const artistName = artistNameById.get(song.artist_id) ?? "";
+      const haystack = `${song.title} ${artistName}`.toLowerCase();
       if (!haystack.includes(q.toLowerCase())) return false;
     }
     return true;
@@ -213,6 +195,7 @@ export default async function SongsPage({
         <table className="w-full max-w-3xl border-collapse text-left text-sm">
           <thead>
             <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+              <th className="py-2 font-medium"></th>
               <th className="py-2 font-medium">곡 제목</th>
               <th className="py-2 font-medium">아티스트</th>
               <th className="py-2 font-medium">장르</th>
@@ -227,6 +210,17 @@ export default async function SongsPage({
                 className="border-b border-zinc-100 dark:border-zinc-900"
               >
                 <td className="py-2">
+                  <FavoriteButton
+                    isFavorited={favoritedIds.has(song.id)}
+                    isLoggedIn={Boolean(user)}
+                    toggleAction={toggleSongFavorite.bind(
+                      null,
+                      song.id,
+                      favoritedIds.has(song.id),
+                    )}
+                  />
+                </td>
+                <td className="py-2">
                   <Link
                     href={`/songs/${song.id}`}
                     className="text-black hover:underline dark:text-zinc-50"
@@ -240,19 +234,12 @@ export default async function SongsPage({
                   ) : null}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                  {(artistsBySongId.get(song.id) ?? []).length === 0
-                    ? "-"
-                    : (artistsBySongId.get(song.id) ?? []).map((artist, index, arr) => (
-                        <span key={artist.id}>
-                          <Link
-                            href={`/artists/${artist.id}`}
-                            className="hover:underline"
-                          >
-                            {artist.name}
-                          </Link>
-                          {index < arr.length - 1 ? ", " : null}
-                        </span>
-                      ))}
+                  <Link
+                    href={`/artists/${song.artist_id}`}
+                    className="hover:underline"
+                  >
+                    {artistNameById.get(song.artist_id) ?? "-"}
+                  </Link>
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
                   {song.genre ?? "-"}

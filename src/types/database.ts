@@ -39,25 +39,66 @@ export type Database = {
         Row: {
           id: string;
           name: string;
+          real_name: string | null;
           debut_date: string | null;
-          agency: string | null;
+          birth_date: string | null;
+          gender: Database["public"]["Enums"]["artist_gender"] | null;
+          agency_id: string | null;
           type: Database["public"]["Enums"]["artist_type"];
           created_at: string;
         };
         Insert: {
           id?: string;
           name: string;
+          real_name?: string | null;
           debut_date?: string | null;
-          agency?: string | null;
+          birth_date?: string | null;
+          gender?: Database["public"]["Enums"]["artist_gender"] | null;
+          agency_id?: string | null;
           type: Database["public"]["Enums"]["artist_type"];
           created_at?: string;
         };
         Update: {
           id?: string;
           name?: string;
+          real_name?: string | null;
           debut_date?: string | null;
-          agency?: string | null;
+          birth_date?: string | null;
+          gender?: Database["public"]["Enums"]["artist_gender"] | null;
+          agency_id?: string | null;
           type?: Database["public"]["Enums"]["artist_type"];
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "artists_agency_id_fkey";
+            columns: ["agency_id"];
+            isOneToOne: false;
+            referencedRelation: "agencies";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      agencies: {
+        Row: {
+          id: string;
+          name: string;
+          ceo: string | null;
+          founded_date: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          ceo?: string | null;
+          founded_date?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          ceo?: string | null;
+          founded_date?: string | null;
           created_at?: string;
         };
         Relationships: [];
@@ -107,8 +148,8 @@ export type Database = {
           album_number: number | null;
           release_date: string | null;
           cover_image_url: string | null;
-          agency: string | null;
-          distributor: string | null;
+          agency_id: string | null;
+          distributor_id: string | null;
           country: string | null;
           created_at: string;
         };
@@ -120,8 +161,8 @@ export type Database = {
           album_number?: number | null;
           release_date?: string | null;
           cover_image_url?: string | null;
-          agency?: string | null;
-          distributor?: string | null;
+          agency_id?: string | null;
+          distributor_id?: string | null;
           country?: string | null;
           created_at?: string;
         };
@@ -133,8 +174,8 @@ export type Database = {
           album_number?: number | null;
           release_date?: string | null;
           cover_image_url?: string | null;
-          agency?: string | null;
-          distributor?: string | null;
+          agency_id?: string | null;
+          distributor_id?: string | null;
           country?: string | null;
           created_at?: string;
         };
@@ -146,12 +187,27 @@ export type Database = {
             referencedRelation: "artists";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "albums_agency_id_fkey";
+            columns: ["agency_id"];
+            isOneToOne: false;
+            referencedRelation: "agencies";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "albums_distributor_id_fkey";
+            columns: ["distributor_id"];
+            isOneToOne: false;
+            referencedRelation: "agencies";
+            referencedColumns: ["id"];
+          },
         ];
       };
       songs: {
         Row: {
           id: string;
           title: string;
+          artist_id: string;
           lyrics: string | null;
           song_key: string | null;
           bpm: number | null;
@@ -164,6 +220,7 @@ export type Database = {
         Insert: {
           id?: string;
           title: string;
+          artist_id: string;
           lyrics?: string | null;
           song_key?: string | null;
           bpm?: number | null;
@@ -176,6 +233,7 @@ export type Database = {
         Update: {
           id?: string;
           title?: string;
+          artist_id?: string;
           lyrics?: string | null;
           song_key?: string | null;
           bpm?: number | null;
@@ -185,7 +243,15 @@ export type Database = {
           exciting_wistful_score?: number | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "songs_artist_id_fkey";
+            columns: ["artist_id"];
+            isOneToOne: false;
+            referencedRelation: "artists";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       album_tracks: {
         Row: {
@@ -291,6 +357,42 @@ export type Database = {
           },
           {
             foreignKeyName: "composers_artist_id_fkey";
+            columns: ["artist_id"];
+            isOneToOne: false;
+            referencedRelation: "artists";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      arrangers: {
+        Row: {
+          id: string;
+          song_id: string;
+          artist_id: string;
+          credit_order: number;
+        };
+        Insert: {
+          id?: string;
+          song_id: string;
+          artist_id: string;
+          credit_order?: number;
+        };
+        Update: {
+          id?: string;
+          song_id?: string;
+          artist_id?: string;
+          credit_order?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "arrangers_song_id_fkey";
+            columns: ["song_id"];
+            isOneToOne: false;
+            referencedRelation: "songs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "arrangers_artist_id_fkey";
             columns: ["artist_id"];
             isOneToOne: false;
             referencedRelation: "artists";
@@ -416,6 +518,7 @@ export type Database = {
     };
     Enums: {
       artist_type: "group" | "solo" | "other";
+      artist_gender: "male" | "female" | "other";
       song_season: "spring" | "summer" | "fall" | "winter";
     };
     CompositeTypes: Record<string, never>;

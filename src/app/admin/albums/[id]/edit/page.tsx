@@ -12,22 +12,28 @@ export default async function EditAlbumPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: album }, { data: artists }, { data: tracksRaw }, { data: songsAll }] =
-    await Promise.all([
-      supabase
-        .from("albums")
-        .select(
-          "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency, distributor, country",
-        )
-        .eq("id", id)
-        .single(),
-      supabase.from("artists").select("id, name").order("name"),
-      supabase
-        .from("album_tracks")
-        .select("id, song_id, track_number, is_title")
-        .eq("album_id", id),
-      supabase.from("songs").select("id, title").order("title"),
-    ]);
+  const [
+    { data: album },
+    { data: artists },
+    { data: tracksRaw },
+    { data: songsAll },
+    { data: agencies },
+  ] = await Promise.all([
+    supabase
+      .from("albums")
+      .select(
+        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country",
+      )
+      .eq("id", id)
+      .single(),
+    supabase.from("artists").select("id, name").order("name"),
+    supabase
+      .from("album_tracks")
+      .select("id, song_id, track_number, is_title")
+      .eq("album_id", id),
+    supabase.from("songs").select("id, title, artist_id").order("title"),
+    supabase.from("agencies").select("id, name").order("name"),
+  ]);
 
   if (!album) {
     notFound();
@@ -44,7 +50,8 @@ export default async function EditAlbumPage({
     .sort((a, b) => a.track_number - b.track_number);
   const trackedSongIds = new Set(tracks.map((track) => track.song_id));
   const songOptions = (songsAll ?? []).filter(
-    (song) => !trackedSongIds.has(song.id),
+    (song) =>
+      !trackedSongIds.has(song.id) && song.artist_id === album.artist_id,
   );
 
   return (
@@ -53,7 +60,11 @@ export default async function EditAlbumPage({
         <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
           앨범 수정
         </h1>
-        <EditAlbumForm album={album} artistOptions={artists ?? []} />
+        <EditAlbumForm
+          album={album}
+          artistOptions={artists ?? []}
+          agencyOptions={agencies ?? []}
+        />
       </div>
 
       <AlbumTracksManager

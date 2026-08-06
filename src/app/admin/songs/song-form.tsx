@@ -7,8 +7,11 @@ type SongFormProps = {
   error: string | null;
   isPending: boolean;
   submitLabel: string;
+  artistOptions: { id: string; name: string }[];
+  children?: React.ReactNode;
   defaultValues?: {
     title: string;
+    artist_id: string;
     lyrics: string | null;
     song_key: string | null;
     bpm: number | null;
@@ -37,6 +40,8 @@ export function SongForm({
   error,
   isPending,
   submitLabel,
+  artistOptions,
+  children,
   defaultValues,
 }: SongFormProps) {
   return (
@@ -53,6 +58,28 @@ export function SongForm({
           defaultValue={defaultValues?.title}
           className={inputClass}
         />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="artist_id" className={labelClass}>
+          아티스트
+        </label>
+        <select
+          id="artist_id"
+          name="artist_id"
+          required
+          defaultValue={defaultValues?.artist_id ?? ""}
+          className={inputClass}
+        >
+          <option value="" disabled>
+            선택하세요
+          </option>
+          {artistOptions.map((artist) => (
+            <option key={artist.id} value={artist.id}>
+              {artist.name}
+            </option>
+          ))}
+        </select>
       </div>
 
       <div className="flex flex-col gap-1">
@@ -174,6 +201,8 @@ export function SongForm({
           className={inputClass}
         />
       </div>
+
+      {children}
 
       {error ? (
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>

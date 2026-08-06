@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { toggleArtistFavorite } from "@/app/actions";
-import { ARTIST_TYPE_LABEL } from "@/lib/labels";
+import { ARTIST_TYPE_LABEL, GENDER_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function ArtistDetailPage({
@@ -18,25 +18,39 @@ export default async function ArtistDetailPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: artist }, { data: albums }, { data: groupMembersRaw }, { data: allArtists }] =
-    await Promise.all([
-      supabase
-        .from("artists")
-        .select("id, name, type, agency, debut_date")
-        .eq("id", id)
-        .single(),
-      supabase
-        .from("albums")
-        .select("id, title, album_type, release_date, cover_image_url")
-        .eq("artist_id", id)
-        .order("release_date", { ascending: false, nullsFirst: false }),
-      supabase.from("group_members").select("id, group_id, member_id"),
-      supabase.from("artists").select("id, name"),
-    ]);
+  const [
+    { data: artist },
+    { data: albums },
+    { data: groupMembersRaw },
+    { data: allArtists },
+  ] = await Promise.all([
+    supabase
+      .from("artists")
+      .select(
+        "id, name, real_name, type, gender, birth_date, agency_id, debut_date",
+      )
+      .eq("id", id)
+      .single(),
+    supabase
+      .from("albums")
+      .select("id, title, album_type, release_date, cover_image_url")
+      .eq("artist_id", id)
+      .order("release_date", { ascending: false, nullsFirst: false }),
+    supabase.from("group_members").select("id, group_id, member_id"),
+    supabase.from("artists").select("id, name"),
+  ]);
 
   if (!artist) {
     notFound();
   }
+
+  const { data: agency } = artist.agency_id
+    ? await supabase
+        .from("agencies")
+        .select("id, name")
+        .eq("id", artist.agency_id)
+        .single()
+    : { data: null };
 
   const isFavorited = user
     ? Boolean(
@@ -75,10 +89,16 @@ export default async function ArtistDetailPage({
           {artist.name}
         </h1>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+          <dt>본명</dt>
+          <dd>{artist.real_name ?? "-"}</dd>
           <dt>활동유형</dt>
           <dd>{ARTIST_TYPE_LABEL[artist.type] ?? artist.type}</dd>
-          <dt>소속사</dt>
-          <dd>{artist.agency ?? "-"}</dd>
+          <dt>성별</dt>
+          <dd>{artist.gender ? (GENDER_LABEL[artist.gender] ?? artist.gender) : "-"}</dd>
+          <dt>생일</dt>
+          <dd>{artist.birth_date ?? "-"}</dd>
+          <dt>기획사</dt>
+          <dd>{agency?.name ?? "-"}</dd>
           <dt>데뷔일</dt>
           <dd>{artist.debut_date ?? "-"}</dd>
         </dl>

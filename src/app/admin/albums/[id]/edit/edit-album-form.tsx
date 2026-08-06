@@ -15,17 +15,19 @@ type Album = {
   album_number: number | null;
   release_date: string | null;
   cover_image_url: string | null;
-  agency: string | null;
-  distributor: string | null;
+  agency_id: string | null;
+  distributor_id: string | null;
   country: string | null;
 };
 
 export function EditAlbumForm({
   album,
   artistOptions,
+  agencyOptions,
 }: {
   album: Album;
   artistOptions: { id: string; name: string }[];
+  agencyOptions: { id: string; name: string }[];
 }) {
   const updateAlbumWithId = updateAlbum.bind(null, album.id);
   const [state, formAction, isPending] = useActionState(
@@ -41,6 +43,7 @@ export function EditAlbumForm({
         isPending={isPending}
         submitLabel="저장"
         artistOptions={artistOptions}
+        agencyOptions={agencyOptions}
         defaultValues={album}
       />
 

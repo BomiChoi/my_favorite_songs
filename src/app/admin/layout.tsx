@@ -38,6 +38,12 @@ export default async function AdminLayout({
             관리자
           </Link>
           <Link
+            href="/admin/agencies"
+            className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+          >
+            기획사
+          </Link>
+          <Link
             href="/admin/artists"
             className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
           >

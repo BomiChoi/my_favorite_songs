@@ -10,6 +10,7 @@ const initialState: SongFormState = { error: null };
 type Song = {
   id: string;
   title: string;
+  artist_id: string;
   lyrics: string | null;
   song_key: string | null;
   bpm: number | null;
@@ -19,7 +20,13 @@ type Song = {
   exciting_wistful_score: number | null;
 };
 
-export function EditSongForm({ song }: { song: Song }) {
+export function EditSongForm({
+  song,
+  artistOptions,
+}: {
+  song: Song;
+  artistOptions: { id: string; name: string }[];
+}) {
   const updateSongWithId = updateSong.bind(null, song.id);
   const [state, formAction, isPending] = useActionState(
     updateSongWithId,
@@ -33,6 +40,7 @@ export function EditSongForm({ song }: { song: Song }) {
         error={state.error}
         isPending={isPending}
         submitLabel="저장"
+        artistOptions={artistOptions}
         defaultValues={song}
       />
 

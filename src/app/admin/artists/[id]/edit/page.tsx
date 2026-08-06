@@ -12,16 +12,23 @@ export default async function EditArtistPage({
 }) {
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: artist }, { data: allArtists }, { data: groupMembersRaw }] =
-    await Promise.all([
-      supabase
-        .from("artists")
-        .select("id, name, type, agency, debut_date")
-        .eq("id", id)
-        .single(),
-      supabase.from("artists").select("id, name, type").order("name"),
-      supabase.from("group_members").select("id, group_id, member_id"),
-    ]);
+  const [
+    { data: artist },
+    { data: allArtists },
+    { data: groupMembersRaw },
+    { data: agencies },
+  ] = await Promise.all([
+    supabase
+      .from("artists")
+      .select(
+        "id, name, real_name, type, gender, birth_date, agency_id, debut_date",
+      )
+      .eq("id", id)
+      .single(),
+    supabase.from("artists").select("id, name, type").order("name"),
+    supabase.from("group_members").select("id, group_id, member_id"),
+    supabase.from("agencies").select("id, name").order("name"),
+  ]);
 
   if (!artist) {
     notFound();
@@ -37,7 +44,7 @@ export default async function EditArtistPage({
         <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
           아티스트 수정
         </h1>
-        <EditArtistForm artist={artist} />
+        <EditArtistForm artist={artist} agencyOptions={agencies ?? []} />
       </div>
 
       {artist.type === "group" ? (

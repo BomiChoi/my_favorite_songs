@@ -17,34 +17,50 @@ export default async function SongDetailPage({
     data: { user },
   } = await supabase.auth.getUser();
 
-  const [{ data: song }, { data: lyricistsRaw }, { data: composersRaw }, { data: tracksRaw }] =
-    await Promise.all([
-      supabase
-        .from("songs")
-        .select(
-          "id, title, lyrics, song_key, bpm, genre, season, refreshing_dark_score, exciting_wistful_score",
-        )
-        .eq("id", id)
-        .single(),
-      supabase
-        .from("lyricists")
-        .select("artist_id, credit_order")
-        .eq("song_id", id)
-        .order("credit_order"),
-      supabase
-        .from("composers")
-        .select("artist_id, credit_order")
-        .eq("song_id", id)
-        .order("credit_order"),
-      supabase
-        .from("album_tracks")
-        .select("album_id, is_title")
-        .eq("song_id", id),
-    ]);
+  const [
+    { data: song },
+    { data: lyricistsRaw },
+    { data: composersRaw },
+    { data: arrangersRaw },
+    { data: tracksRaw },
+  ] = await Promise.all([
+    supabase
+      .from("songs")
+      .select(
+        "id, title, artist_id, lyrics, song_key, bpm, genre, season, refreshing_dark_score, exciting_wistful_score",
+      )
+      .eq("id", id)
+      .single(),
+    supabase
+      .from("lyricists")
+      .select("artist_id, credit_order")
+      .eq("song_id", id)
+      .order("credit_order"),
+    supabase
+      .from("composers")
+      .select("artist_id, credit_order")
+      .eq("song_id", id)
+      .order("credit_order"),
+    supabase
+      .from("arrangers")
+      .select("artist_id, credit_order")
+      .eq("song_id", id)
+      .order("credit_order"),
+    supabase
+      .from("album_tracks")
+      .select("album_id, is_title")
+      .eq("song_id", id),
+  ]);
 
   if (!song) {
     notFound();
   }
+
+  const { data: artist } = await supabase
+    .from("artists")
+    .select("id, name")
+    .eq("id", song.artist_id)
+    .single();
 
   const isFavorited = user
     ? Boolean(
@@ -63,6 +79,7 @@ export default async function SongDetailPage({
     ...new Set([
       ...(lyricistsRaw ?? []).map((credit) => credit.artist_id),
       ...(composersRaw ?? []).map((credit) => credit.artist_id),
+      ...(arrangersRaw ?? []).map((credit) => credit.artist_id),
     ]),
   ];
   const { data: creditArtists } = creditArtistIds.length
@@ -93,6 +110,9 @@ export default async function SongDetailPage({
   const composerNames = (composersRaw ?? []).map(
     (credit) => artistNameById.get(credit.artist_id) ?? "(삭제된 아티스트)",
   );
+  const arrangerNames = (arrangersRaw ?? []).map(
+    (credit) => artistNameById.get(credit.artist_id) ?? "(삭제된 아티스트)",
+  );
 
   return (
     <div className="flex flex-1 flex-col gap-6 px-6 py-8">
@@ -100,11 +120,24 @@ export default async function SongDetailPage({
         <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
           {song.title}
         </h1>
-        {lyricistNames.length || composerNames.length ? (
+        {artist ? (
+          <Link
+            href={`/artists/${artist.id}`}
+            className="text-zinc-600 hover:underline dark:text-zinc-400"
+          >
+            {artist.name}
+          </Link>
+        ) : null}
+        {lyricistNames.length || composerNames.length || arrangerNames.length ? (
           <p className="text-sm text-zinc-600 dark:text-zinc-400">
             {lyricistNames.length ? `작사 ${lyricistNames.join(", ")}` : null}
             {lyricistNames.length && composerNames.length ? " · " : null}
             {composerNames.length ? `작곡 ${composerNames.join(", ")}` : null}
+            {(lyricistNames.length || composerNames.length) &&
+            arrangerNames.length
+              ? " · "
+              : null}
+            {arrangerNames.length ? `편곡 ${arrangerNames.join(", ")}` : null}
           </p>
         ) : null}
         {user ? (

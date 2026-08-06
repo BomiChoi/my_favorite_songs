@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+
+import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
 
 import {
   addAlbumTrack,
@@ -33,6 +35,7 @@ export function AlbumTracksManager({
     boundAdd,
     initialState,
   );
+  const [isNewSong, setIsNewSong] = useState(false);
 
   return (
     <div className="flex flex-col gap-3">
@@ -127,6 +130,9 @@ export function AlbumTracksManager({
             name="song_id"
             required
             defaultValue=""
+            onChange={(event) =>
+              setIsNewSong(event.target.value === NEW_OPTION_VALUE)
+            }
             className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
           >
             <option value="" disabled>
@@ -137,8 +143,26 @@ export function AlbumTracksManager({
                 {song.title}
               </option>
             ))}
+            <option value={NEW_OPTION_VALUE}>+ 새 곡 추가</option>
           </select>
         </div>
+        {isNewSong ? (
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="new_song_title"
+              className="text-sm text-zinc-700 dark:text-zinc-300"
+            >
+              새 곡 제목
+            </label>
+            <input
+              id="new_song_title"
+              name="new_song_title"
+              type="text"
+              required
+              className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+            />
+          </div>
+        ) : null}
         <div className="flex flex-col gap-1">
           <label
             htmlFor="track_number"
@@ -161,7 +185,7 @@ export function AlbumTracksManager({
         </label>
         <button
           type="submit"
-          disabled={isPending || songOptions.length === 0}
+          disabled={isPending}
           className="rounded-md bg-black px-4 py-2 text-sm text-white disabled:opacity-50 dark:bg-white dark:text-black"
         >
           {isPending ? "추가 중..." : "추가"}

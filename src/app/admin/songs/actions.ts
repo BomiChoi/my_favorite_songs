@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import {
+  parseStagedCredits,
+  resolveArtistIdsForCredits,
+} from "@/app/admin/_lib/quick-create";
 import { createClient } from "@/lib/supabase/server";
 import type { Database } from "@/types/database";
 
@@ -15,6 +19,7 @@ type ParsedSong =
       ok: true;
       value: {
         title: string;
+        artist_id: string;
         lyrics: string | null;
         song_key: string | null;
         bpm: number | null;
@@ -44,11 +49,15 @@ function parseScore(
 
 function parseSongForm(formData: FormData): ParsedSong {
   const title = formData.get("title");
+  const artistId = formData.get("artist_id");
   const bpmRaw = formData.get("bpm");
   const seasonRaw = formData.get("season");
 
   if (typeof title !== "string" || !title.trim()) {
     return { ok: false, error: "곡 제목을 입력해주세요." };
+  }
+  if (typeof artistId !== "string" || !artistId) {
+    return { ok: false, error: "아티스트를 선택해주세요." };
   }
 
   let bpm: number | null = null;
@@ -84,6 +93,7 @@ function parseSongForm(formData: FormData): ParsedSong {
     ok: true,
     value: {
       title: title.trim(),
+      artist_id: artistId,
       lyrics: asNullableString(formData.get("lyrics")),
       song_key: asNullableString(formData.get("song_key")),
       bpm,
@@ -102,11 +112,77 @@ export async function createSong(
   const parsed = parseSongForm(formData);
   if (!parsed.ok) return { error: parsed.error };
 
-  const supabase = await createClient();
-  const { error } = await supabase.from("songs").insert(parsed.value);
+  const lyricists = parseStagedCredits(formData.get("lyricists"));
+  if (!lyricists.ok) return { error: lyricists.error };
+  const composers = parseStagedCredits(formData.get("composers"));
+  if (!composers.ok) return { error: composers.error };
+  const arrangers = parseStagedCredits(formData.get("arrangers"));
+  if (!arrangers.ok) return { error: arrangers.error };
 
-  if (error) {
-    return { error: `저장에 실패했습니다: ${error.message}` };
+  const supabase = await createClient();
+
+  const resolved = await resolveArtistIdsForCredits(supabase, [
+    ...lyricists.value,
+    ...composers.value,
+    ...arrangers.value,
+  ]);
+  if (!resolved.ok) return { error: resolved.error };
+  const lyricistArtistIds = resolved.ids.slice(0, lyricists.value.length);
+  const composerArtistIds = resolved.ids.slice(
+    lyricists.value.length,
+    lyricists.value.length + composers.value.length,
+  );
+  const arrangerArtistIds = resolved.ids.slice(
+    lyricists.value.length + composers.value.length,
+  );
+
+  const { data: song, error } = await supabase
+    .from("songs")
+    .insert(parsed.value)
+    .select("id")
+    .single();
+
+  if (error || !song) {
+    return { error: `저장에 실패했습니다: ${error?.message ?? "알 수 없는 오류"}` };
+  }
+
+  if (lyricists.value.length > 0) {
+    const { error: lyricistsError } = await supabase.from("lyricists").insert(
+      lyricists.value.map((entry, index) => ({
+        song_id: song.id,
+        artist_id: lyricistArtistIds[index],
+        credit_order: entry.order,
+      })),
+    );
+    if (lyricistsError) {
+      return { error: `작사가 저장에 실패했습니다: ${lyricistsError.message}` };
+    }
+  }
+
+  if (composers.value.length > 0) {
+    const { error: composersError } = await supabase.from("composers").insert(
+      composers.value.map((entry, index) => ({
+        song_id: song.id,
+        artist_id: composerArtistIds[index],
+        credit_order: entry.order,
+      })),
+    );
+    if (composersError) {
+      return { error: `작곡가 저장에 실패했습니다: ${composersError.message}` };
+    }
+  }
+
+  if (arrangers.value.length > 0) {
+    const { error: arrangersError } = await supabase.from("arrangers").insert(
+      arrangers.value.map((entry, index) => ({
+        song_id: song.id,
+        artist_id: arrangerArtistIds[index],
+        credit_order: entry.order,
+      })),
+    );
+    if (arrangersError) {
+      return { error: `편곡자 저장에 실패했습니다: ${arrangersError.message}` };
+    }
   }
 
   revalidatePath("/admin/songs");

@@ -1,8 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { useState } from "react";
+
+import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
 
 type ArtistOption = { id: string; name: string };
+type AgencyOption = { id: string; name: string };
 
 type AlbumFormProps = {
   formAction: (formData: FormData) => void;
@@ -10,6 +14,9 @@ type AlbumFormProps = {
   isPending: boolean;
   submitLabel: string;
   artistOptions: ArtistOption[];
+  agencyOptions: AgencyOption[];
+  onArtistChange?: (artistId: string) => void;
+  children?: React.ReactNode;
   defaultValues?: {
     artist_id: string;
     title: string;
@@ -17,8 +24,8 @@ type AlbumFormProps = {
     album_number: number | null;
     release_date: string | null;
     cover_image_url: string | null;
-    agency: string | null;
-    distributor: string | null;
+    agency_id: string | null;
+    distributor_id: string | null;
     country: string | null;
   };
 };
@@ -35,8 +42,14 @@ export function AlbumForm({
   isPending,
   submitLabel,
   artistOptions,
+  agencyOptions,
+  onArtistChange,
+  children,
   defaultValues,
 }: AlbumFormProps) {
+  const [isNewAgency, setIsNewAgency] = useState(false);
+  const [isNewDistributor, setIsNewDistributor] = useState(false);
+
   return (
     <form action={formAction} className="flex max-w-md flex-col gap-4">
       <div className="flex flex-col gap-1">
@@ -48,6 +61,7 @@ export function AlbumForm({
           name="artist_id"
           required
           defaultValue={defaultValues?.artist_id ?? ""}
+          onChange={(event) => onArtistChange?.(event.target.value)}
           className={inputClass}
         >
           <option value="" disabled>
@@ -152,30 +166,80 @@ export function AlbumForm({
       </div>
 
       <div className="flex flex-col gap-1">
-        <label htmlFor="agency" className={labelClass}>
+        <label htmlFor="agency_id" className={labelClass}>
           기획사
         </label>
-        <input
-          id="agency"
-          name="agency"
-          type="text"
-          defaultValue={defaultValues?.agency ?? ""}
+        <select
+          id="agency_id"
+          name="agency_id"
+          defaultValue={defaultValues?.agency_id ?? ""}
+          onChange={(event) =>
+            setIsNewAgency(event.target.value === NEW_OPTION_VALUE)
+          }
           className={inputClass}
-        />
+        >
+          <option value="">선택 안함</option>
+          {agencyOptions.map((agency) => (
+            <option key={agency.id} value={agency.id}>
+              {agency.name}
+            </option>
+          ))}
+          <option value={NEW_OPTION_VALUE}>+ 새 기획사 추가</option>
+        </select>
       </div>
 
+      {isNewAgency ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor="new_agency_name" className={labelClass}>
+            새 기획사 이름
+          </label>
+          <input
+            id="new_agency_name"
+            name="new_agency_name"
+            type="text"
+            required
+            className={inputClass}
+          />
+        </div>
+      ) : null}
+
       <div className="flex flex-col gap-1">
-        <label htmlFor="distributor" className={labelClass}>
+        <label htmlFor="distributor_id" className={labelClass}>
           발매사
         </label>
-        <input
-          id="distributor"
-          name="distributor"
-          type="text"
-          defaultValue={defaultValues?.distributor ?? ""}
+        <select
+          id="distributor_id"
+          name="distributor_id"
+          defaultValue={defaultValues?.distributor_id ?? ""}
+          onChange={(event) =>
+            setIsNewDistributor(event.target.value === NEW_OPTION_VALUE)
+          }
           className={inputClass}
-        />
+        >
+          <option value="">선택 안함</option>
+          {agencyOptions.map((agency) => (
+            <option key={agency.id} value={agency.id}>
+              {agency.name}
+            </option>
+          ))}
+          <option value={NEW_OPTION_VALUE}>+ 새 회사 추가</option>
+        </select>
       </div>
+
+      {isNewDistributor ? (
+        <div className="flex flex-col gap-1">
+          <label htmlFor="new_distributor_name" className={labelClass}>
+            새 발매사 이름
+          </label>
+          <input
+            id="new_distributor_name"
+            name="new_distributor_name"
+            type="text"
+            required
+            className={inputClass}
+          />
+        </div>
+      ) : null}
 
       <div className="flex flex-col gap-1">
         <label htmlFor="country" className={labelClass}>
@@ -189,6 +253,8 @@ export function AlbumForm({
           className={inputClass}
         />
       </div>
+
+      {children}
 
       {error ? (
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>

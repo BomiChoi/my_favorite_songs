@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
+import { resolveSongId } from "@/app/admin/_lib/quick-create";
 import { createClient } from "@/lib/supabase/server";
 
 export type TrackFormState = { error: string | null };
@@ -13,11 +15,17 @@ export async function addAlbumTrack(
   formData: FormData,
 ): Promise<TrackFormState> {
   const songId = formData.get("song_id");
+  const newSongTitle = formData.get("new_song_title");
   const trackNumberRaw = formData.get("track_number");
   const isTitle = formData.get("is_title") === "on";
 
-  if (typeof songId !== "string" || !songId) {
+  const isNew = songId === NEW_OPTION_VALUE;
+
+  if (!isNew && (typeof songId !== "string" || !songId)) {
     return { error: "곡을 선택해주세요." };
+  }
+  if (isNew && (typeof newSongTitle !== "string" || !newSongTitle.trim())) {
+    return { error: "새 곡 제목을 입력해주세요." };
   }
 
   const trackNumber = Number(trackNumberRaw);
@@ -26,9 +34,28 @@ export async function addAlbumTrack(
   }
 
   const supabase = await createClient();
+
+  let artistId: string | null = null;
+  if (isNew) {
+    const { data: album } = await supabase
+      .from("albums")
+      .select("artist_id")
+      .eq("id", albumId)
+      .single();
+    if (!album) return { error: "앨범을 찾을 수 없습니다." };
+    artistId = album.artist_id;
+  }
+
+  const resolved = await resolveSongId(supabase, {
+    songId: isNew ? null : (songId as string),
+    newTitle: isNew ? (newSongTitle as string).trim() : null,
+    artistId,
+  });
+  if (!resolved.ok) return { error: resolved.error };
+
   const { error } = await supabase.from("album_tracks").insert({
     album_id: albumId,
-    song_id: songId,
+    song_id: resolved.id,
     track_number: trackNumber,
     is_title: isTitle,
   });

@@ -21,7 +21,7 @@ export default async function AlbumDetailPage({
     supabase
       .from("albums")
       .select(
-        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency, distributor, country",
+        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country",
       )
       .eq("id", id)
       .single(),
@@ -36,11 +36,28 @@ export default async function AlbumDetailPage({
     notFound();
   }
 
-  const { data: artist } = await supabase
-    .from("artists")
-    .select("id, name")
-    .eq("id", album.artist_id)
-    .single();
+  const [{ data: artist }, { data: agency }, { data: distributor }] =
+    await Promise.all([
+      supabase
+        .from("artists")
+        .select("id, name")
+        .eq("id", album.artist_id)
+        .single(),
+      album.agency_id
+        ? supabase
+            .from("agencies")
+            .select("id, name")
+            .eq("id", album.agency_id)
+            .single()
+        : Promise.resolve({ data: null }),
+      album.distributor_id
+        ? supabase
+            .from("agencies")
+            .select("id, name")
+            .eq("id", album.distributor_id)
+            .single()
+        : Promise.resolve({ data: null }),
+    ]);
 
   const isFavorited = user
     ? Boolean(
@@ -117,9 +134,9 @@ export default async function AlbumDetailPage({
             <dt>발매일</dt>
             <dd>{album.release_date ?? "-"}</dd>
             <dt>기획사</dt>
-            <dd>{album.agency ?? "-"}</dd>
+            <dd>{agency?.name ?? "-"}</dd>
             <dt>발매사</dt>
-            <dd>{album.distributor ?? "-"}</dd>
+            <dd>{distributor?.name ?? "-"}</dd>
             <dt>발매국가</dt>
             <dd>{album.country ?? "-"}</dd>
           </dl>

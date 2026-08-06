@@ -5,10 +5,17 @@ import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminArtistsPage() {
   const supabase = await createClient();
-  const { data: artists, error } = await supabase
-    .from("artists")
-    .select("id, name, type, debut_date, agency")
-    .order("name");
+  const [{ data: artists, error }, { data: agencies }] = await Promise.all([
+    supabase
+      .from("artists")
+      .select("id, name, type, debut_date, agency_id")
+      .order("name"),
+    supabase.from("agencies").select("id, name"),
+  ]);
+
+  const agencyNameById = new Map(
+    (agencies ?? []).map((agency) => [agency.id, agency.name]),
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -36,7 +43,7 @@ export default async function AdminArtistsPage() {
             <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
               <th className="py-2 font-medium">이름</th>
               <th className="py-2 font-medium">활동유형</th>
-              <th className="py-2 font-medium">소속사</th>
+              <th className="py-2 font-medium">기획사</th>
               <th className="py-2 font-medium">데뷔일</th>
               <th className="py-2 font-medium"></th>
             </tr>
@@ -54,7 +61,9 @@ export default async function AdminArtistsPage() {
                   {ARTIST_TYPE_LABEL[artist.type] ?? artist.type}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                  {artist.agency ?? "-"}
+                  {artist.agency_id
+                    ? (agencyNameById.get(artist.agency_id) ?? "-")
+                    : "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
                   {artist.debut_date ?? "-"}
