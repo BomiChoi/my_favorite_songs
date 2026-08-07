@@ -112,7 +112,7 @@ function parseSongForm(formData: FormData): ParsedSong {
   };
 }
 
-async function syncSongCategories(
+export async function syncSongCategories(
   supabase: SupabaseServerClient,
   songId: string,
   categoryIds: string[],
@@ -138,7 +138,7 @@ async function syncSongCategories(
   return { ok: true };
 }
 
-async function syncSongAttributes(
+export async function syncSongAttributes(
   supabase: SupabaseServerClient,
   songId: string,
   scores: { attributeId: string; score: number }[],

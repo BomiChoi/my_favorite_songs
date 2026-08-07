@@ -2,6 +2,8 @@ import Link from "next/link";
 
 import { createClient } from "@/lib/supabase/server";
 
+import { ImportExportPanel } from "./import-export-panel";
+
 export default async function AdminSongsPage() {
   const supabase = await createClient();
   const [
@@ -44,6 +46,8 @@ export default async function AdminSongsPage() {
           + 곡 추가
         </Link>
       </div>
+
+      <ImportExportPanel />
 
       {error ? (
         <p className="text-red-600 dark:text-red-400">{error.message}</p>
