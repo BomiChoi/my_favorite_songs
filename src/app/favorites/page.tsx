@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ARTIST_TYPE_LABEL, SEASON_LABEL } from "@/lib/labels";
+import { ARTIST_TYPE_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function FavoritesPage() {
@@ -29,26 +29,40 @@ export default async function FavoritesPage() {
   const songIds = (songFavs ?? []).map((fav) => fav.song_id);
   const favoriteArtistIds = (artistFavs ?? []).map((fav) => fav.artist_id);
 
-  const [{ data: albums }, { data: songs }, { data: artists }, { data: favoriteArtists }, { data: agencies }] =
-    await Promise.all([
-      albumIds.length
-        ? supabase
-            .from("albums")
-            .select("id, title, album_type, cover_image_url, artist_id")
-            .in("id", albumIds)
-        : Promise.resolve({ data: [] as never[] }),
-      songIds.length
-        ? supabase.from("songs").select("id, title, genre, season").in("id", songIds)
-        : Promise.resolve({ data: [] as never[] }),
-      supabase.from("artists").select("id, name"),
-      favoriteArtistIds.length
-        ? supabase
-            .from("artists")
-            .select("id, name, type, agency_id")
-            .in("id", favoriteArtistIds)
-        : Promise.resolve({ data: [] as never[] }),
-      supabase.from("agencies").select("id, name"),
-    ]);
+  const [
+    { data: albums },
+    { data: songs },
+    { data: artists },
+    { data: favoriteArtists },
+    { data: agencies },
+    { data: categories },
+  ] = await Promise.all([
+    albumIds.length
+      ? supabase
+          .from("albums")
+          .select("id, title, album_type, cover_image_url, artist_id")
+          .in("id", albumIds)
+      : Promise.resolve({ data: [] as never[] }),
+    songIds.length
+      ? supabase.from("songs").select("id, title, genre").in("id", songIds)
+      : Promise.resolve({ data: [] as never[] }),
+    supabase.from("artists").select("id, name"),
+    favoriteArtistIds.length
+      ? supabase
+          .from("artists")
+          .select("id, name, type, agency_id")
+          .in("id", favoriteArtistIds)
+      : Promise.resolve({ data: [] as never[] }),
+    supabase.from("agencies").select("id, name"),
+    supabase.from("categories").select("id, name"),
+  ]);
+
+  const { data: songCategoriesRaw } = songIds.length
+    ? await supabase
+        .from("song_categories")
+        .select("song_id, category_id")
+        .in("song_id", songIds)
+    : { data: [] as { song_id: string; category_id: string }[] };
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
@@ -56,6 +70,17 @@ export default async function FavoritesPage() {
   const agencyNameById = new Map(
     (agencies ?? []).map((agency) => [agency.id, agency.name]),
   );
+  const categoryNameById = new Map(
+    (categories ?? []).map((category) => [category.id, category.name]),
+  );
+  const categoryNamesBySongId = new Map<string, string[]>();
+  for (const row of songCategoriesRaw ?? []) {
+    const name = categoryNameById.get(row.category_id);
+    if (!name) continue;
+    const list = categoryNamesBySongId.get(row.song_id) ?? [];
+    list.push(name);
+    categoryNamesBySongId.set(row.song_id, list);
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-8 px-6 py-8">
@@ -165,7 +190,7 @@ export default async function FavoritesPage() {
               <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
                 <th className="py-2 font-medium">곡 제목</th>
                 <th className="py-2 font-medium">장르</th>
-                <th className="py-2 font-medium">계절</th>
+                <th className="py-2 font-medium">카테고리</th>
               </tr>
             </thead>
             <tbody>
@@ -186,7 +211,7 @@ export default async function FavoritesPage() {
                     {song.genre ?? "-"}
                   </td>
                   <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                    {song.season ? SEASON_LABEL[song.season] : "-"}
+                    {(categoryNamesBySongId.get(song.id) ?? []).join(", ") || "-"}
                   </td>
                 </tr>
               ))}

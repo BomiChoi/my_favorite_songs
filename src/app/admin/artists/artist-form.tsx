@@ -21,6 +21,7 @@ type ArtistFormProps = {
     birth_date: string | null;
     agency_id: string | null;
     debut_date: string | null;
+    remarks: string | null;
   };
 };
 
@@ -163,6 +164,19 @@ export function ArtistForm({
           name="debut_date"
           type="date"
           defaultValue={defaultValues?.debut_date ?? ""}
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="remarks" className={labelClass}>
+          비고
+        </label>
+        <textarea
+          id="remarks"
+          name="remarks"
+          rows={3}
+          defaultValue={defaultValues?.remarks ?? ""}
           className={inputClass}
         />
       </div>

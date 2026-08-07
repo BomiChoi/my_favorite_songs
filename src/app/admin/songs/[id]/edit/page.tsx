@@ -26,12 +26,14 @@ export default async function EditSongPage({
     { data: composersRaw },
     { data: arrangersRaw },
     { data: artists },
+    { data: categories },
+    { data: attributes },
+    { data: songCategoriesRaw },
+    { data: songAttributesRaw },
   ] = await Promise.all([
     supabase
       .from("songs")
-      .select(
-        "id, title, artist_id, lyrics, song_key, bpm, genre, season, refreshing_dark_score, exciting_wistful_score",
-      )
+      .select("id, title, artist_id, lyrics, song_key, bpm, genre, remarks")
       .eq("id", id)
       .single(),
     supabase
@@ -47,6 +49,17 @@ export default async function EditSongPage({
       .select("id, artist_id, credit_order")
       .eq("song_id", id),
     supabase.from("artists").select("id, name").order("name"),
+    supabase
+      .from("categories")
+      .select("id, name, classification")
+      .order("classification")
+      .order("name"),
+    supabase.from("attributes").select("id, name").order("name"),
+    supabase.from("song_categories").select("category_id").eq("song_id", id),
+    supabase
+      .from("song_attributes")
+      .select("attribute_id, score")
+      .eq("song_id", id),
   ]);
 
   if (!song) {
@@ -55,6 +68,10 @@ export default async function EditSongPage({
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
+  );
+  const categoryIds = (songCategoriesRaw ?? []).map((row) => row.category_id);
+  const scoresByAttributeId = Object.fromEntries(
+    (songAttributesRaw ?? []).map((row) => [row.attribute_id, row.score]),
   );
   const lyricists = (lyricistsRaw ?? []).map((credit) => ({
     ...credit,
@@ -75,7 +92,12 @@ export default async function EditSongPage({
         <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
           곡 수정
         </h1>
-        <EditSongForm song={song} artistOptions={artists ?? []} />
+        <EditSongForm
+          song={{ ...song, categoryIds, scoresByAttributeId }}
+          artistOptions={artists ?? []}
+          categoryOptions={categories ?? []}
+          attributeOptions={attributes ?? []}
+        />
       </div>
 
       <CreditManager

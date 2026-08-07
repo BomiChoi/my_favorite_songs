@@ -22,7 +22,7 @@ export default async function EditAlbumPage({
     supabase
       .from("albums")
       .select(
-        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country",
+        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country, remarks",
       )
       .eq("id", id)
       .single(),

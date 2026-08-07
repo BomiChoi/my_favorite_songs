@@ -27,6 +27,7 @@ type AlbumFormProps = {
     agency_id: string | null;
     distributor_id: string | null;
     country: string | null;
+    remarks: string | null;
   };
 };
 
@@ -250,6 +251,19 @@ export function AlbumForm({
           name="country"
           type="text"
           defaultValue={defaultValues?.country ?? ""}
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="remarks" className={labelClass}>
+          비고
+        </label>
+        <textarea
+          id="remarks"
+          name="remarks"
+          rows={3}
+          defaultValue={defaultValues?.remarks ?? ""}
           className={inputClass}
         />
       </div>

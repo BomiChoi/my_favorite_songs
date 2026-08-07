@@ -27,7 +27,7 @@ export default async function ArtistDetailPage({
     supabase
       .from("artists")
       .select(
-        "id, name, real_name, type, gender, birth_date, agency_id, debut_date",
+        "id, name, real_name, type, gender, birth_date, agency_id, debut_date, remarks",
       )
       .eq("id", id)
       .single(),
@@ -101,6 +101,12 @@ export default async function ArtistDetailPage({
           <dd>{agency?.name ?? "-"}</dd>
           <dt>데뷔일</dt>
           <dd>{artist.debut_date ?? "-"}</dd>
+          {artist.remarks ? (
+            <>
+              <dt>비고</dt>
+              <dd className="whitespace-pre-line">{artist.remarks}</dd>
+            </>
+          ) : null}
         </dl>
         {user ? (
           <form action={toggleArtistFavorite.bind(null, id, isFavorited)}>

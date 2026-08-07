@@ -2,7 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { toggleAlbumFavorite } from "@/app/actions";
+import { toggleAlbumFavorite, toggleSongFavorite } from "@/app/actions";
+import { FavoriteButton } from "@/app/favorite-button";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AlbumDetailPage({
@@ -21,7 +22,7 @@ export default async function AlbumDetailPage({
     supabase
       .from("albums")
       .select(
-        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country",
+        "id, artist_id, title, album_type, album_number, release_date, cover_image_url, agency_id, distributor_id, country, remarks",
       )
       .eq("id", id)
       .single(),
@@ -73,12 +74,22 @@ export default async function AlbumDetailPage({
     : false;
 
   const songIds = (tracksRaw ?? []).map((track) => track.song_id);
-  const { data: songs } = songIds.length
-    ? await supabase.from("songs").select("id, title").in("id", songIds)
-    : { data: [] };
+  const [{ data: songs }, { data: songFavs }] = await Promise.all([
+    songIds.length
+      ? supabase.from("songs").select("id, title").in("id", songIds)
+      : Promise.resolve({ data: [] as { id: string; title: string }[] }),
+    user && songIds.length
+      ? supabase
+          .from("song_favorites")
+          .select("song_id")
+          .eq("user_id", user.id)
+          .in("song_id", songIds)
+      : Promise.resolve({ data: [] as { song_id: string }[] }),
+  ]);
   const songTitleById = new Map(
     (songs ?? []).map((song) => [song.id, song.title]),
   );
+  const favoritedSongIds = new Set((songFavs ?? []).map((fav) => fav.song_id));
 
   return (
     <div className="flex flex-1 flex-col gap-8 px-6 py-8">
@@ -139,6 +150,12 @@ export default async function AlbumDetailPage({
             <dd>{distributor?.name ?? "-"}</dd>
             <dt>발매국가</dt>
             <dd>{album.country ?? "-"}</dd>
+            {album.remarks ? (
+              <>
+                <dt>비고</dt>
+                <dd className="whitespace-pre-line">{album.remarks}</dd>
+              </>
+            ) : null}
           </dl>
         </div>
       </div>
@@ -154,7 +171,16 @@ export default async function AlbumDetailPage({
         ) : (
           <ol className="flex flex-col gap-1 text-sm">
             {(tracksRaw ?? []).map((track) => (
-              <li key={track.id}>
+              <li key={track.id} className="flex items-center gap-2">
+                <FavoriteButton
+                  isFavorited={favoritedSongIds.has(track.song_id)}
+                  isLoggedIn={Boolean(user)}
+                  toggleAction={toggleSongFavorite.bind(
+                    null,
+                    track.song_id,
+                    favoritedSongIds.has(track.song_id),
+                  )}
+                />
                 <Link
                   href={`/songs/${track.song_id}`}
                   className="text-black hover:underline dark:text-zinc-50"
@@ -163,7 +189,7 @@ export default async function AlbumDetailPage({
                   {songTitleById.get(track.song_id) ?? "(삭제된 곡)"}
                 </Link>
                 {track.is_title ? (
-                  <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-xs text-white dark:bg-white dark:text-black">
+                  <span className="rounded bg-black px-1.5 py-0.5 text-xs text-white dark:bg-white dark:text-black">
                     타이틀
                   </span>
                 ) : null}

@@ -23,6 +23,7 @@ type ParsedArtist =
         gender: ArtistGender | null;
         birth_date: string | null;
         debut_date: string | null;
+        remarks: string | null;
       };
       agencyId: string | null;
       newAgencyName: string | null;
@@ -69,6 +70,7 @@ function parseArtistForm(formData: FormData): ParsedArtist {
       gender,
       birth_date: asNullableString(formData.get("birth_date")),
       debut_date: asNullableString(formData.get("debut_date")),
+      remarks: asNullableString(formData.get("remarks")),
     },
     agencyId:
       !isNewAgency && typeof agencyIdRaw === "string" && agencyIdRaw

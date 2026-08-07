@@ -39,6 +39,22 @@ export default function AdminHome() {
             곡 관리
           </Link>
         </li>
+        <li>
+          <Link
+            href="/admin/categories"
+            className="text-black underline dark:text-zinc-50"
+          >
+            카테고리 관리
+          </Link>
+        </li>
+        <li>
+          <Link
+            href="/admin/attributes"
+            className="text-black underline dark:text-zinc-50"
+          >
+            속성 관리
+          </Link>
+        </li>
       </ul>
     </div>
   );

@@ -1,21 +1,35 @@
 import Link from "next/link";
 
-import { SEASON_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function AdminSongsPage() {
   const supabase = await createClient();
-  const [{ data: songs, error }, { data: artists }] = await Promise.all([
-    supabase
-      .from("songs")
-      .select("id, title, artist_id, genre, season, bpm")
-      .order("title"),
+  const [
+    { data: songs, error },
+    { data: artists },
+    { data: categories },
+    { data: songCategoriesRaw },
+  ] = await Promise.all([
+    supabase.from("songs").select("id, title, artist_id, genre, bpm").order("title"),
     supabase.from("artists").select("id, name"),
+    supabase.from("categories").select("id, name"),
+    supabase.from("song_categories").select("song_id, category_id"),
   ]);
 
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
   );
+  const categoryNameById = new Map(
+    (categories ?? []).map((category) => [category.id, category.name]),
+  );
+  const categoryNamesBySongId = new Map<string, string[]>();
+  for (const row of songCategoriesRaw ?? []) {
+    const name = categoryNameById.get(row.category_id);
+    if (!name) continue;
+    const list = categoryNamesBySongId.get(row.song_id) ?? [];
+    list.push(name);
+    categoryNamesBySongId.set(row.song_id, list);
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -44,7 +58,7 @@ export default async function AdminSongsPage() {
               <th className="py-2 font-medium">곡 제목</th>
               <th className="py-2 font-medium">아티스트</th>
               <th className="py-2 font-medium">장르</th>
-              <th className="py-2 font-medium">계절</th>
+              <th className="py-2 font-medium">카테고리</th>
               <th className="py-2 font-medium">BPM</th>
               <th className="py-2 font-medium"></th>
             </tr>
@@ -65,7 +79,7 @@ export default async function AdminSongsPage() {
                   {song.genre ?? "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                  {song.season ? SEASON_LABEL[song.season] : "-"}
+                  {(categoryNamesBySongId.get(song.id) ?? []).join(", ") || "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
                   {song.bpm ?? "-"}

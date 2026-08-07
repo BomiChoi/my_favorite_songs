@@ -62,6 +62,18 @@ export default async function AdminLayout({
             곡
           </Link>
           <Link
+            href="/admin/categories"
+            className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+          >
+            카테고리
+          </Link>
+          <Link
+            href="/admin/attributes"
+            className="text-sm text-zinc-600 hover:underline dark:text-zinc-400"
+          >
+            속성
+          </Link>
+          <Link
             href="/"
             className="ml-auto text-sm text-zinc-600 hover:underline dark:text-zinc-400"
           >

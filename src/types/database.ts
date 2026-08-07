@@ -45,6 +45,7 @@ export type Database = {
           gender: Database["public"]["Enums"]["artist_gender"] | null;
           agency_id: string | null;
           type: Database["public"]["Enums"]["artist_type"];
+          remarks: string | null;
           created_at: string;
         };
         Insert: {
@@ -56,6 +57,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["artist_gender"] | null;
           agency_id?: string | null;
           type: Database["public"]["Enums"]["artist_type"];
+          remarks?: string | null;
           created_at?: string;
         };
         Update: {
@@ -67,6 +69,7 @@ export type Database = {
           gender?: Database["public"]["Enums"]["artist_gender"] | null;
           agency_id?: string | null;
           type?: Database["public"]["Enums"]["artist_type"];
+          remarks?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -151,6 +154,7 @@ export type Database = {
           agency_id: string | null;
           distributor_id: string | null;
           country: string | null;
+          remarks: string | null;
           created_at: string;
         };
         Insert: {
@@ -164,6 +168,7 @@ export type Database = {
           agency_id?: string | null;
           distributor_id?: string | null;
           country?: string | null;
+          remarks?: string | null;
           created_at?: string;
         };
         Update: {
@@ -177,6 +182,7 @@ export type Database = {
           agency_id?: string | null;
           distributor_id?: string | null;
           country?: string | null;
+          remarks?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -212,9 +218,7 @@ export type Database = {
           song_key: string | null;
           bpm: number | null;
           genre: string | null;
-          season: Database["public"]["Enums"]["song_season"] | null;
-          refreshing_dark_score: number | null;
-          exciting_wistful_score: number | null;
+          remarks: string | null;
           created_at: string;
         };
         Insert: {
@@ -225,9 +229,7 @@ export type Database = {
           song_key?: string | null;
           bpm?: number | null;
           genre?: string | null;
-          season?: Database["public"]["Enums"]["song_season"] | null;
-          refreshing_dark_score?: number | null;
-          exciting_wistful_score?: number | null;
+          remarks?: string | null;
           created_at?: string;
         };
         Update: {
@@ -238,9 +240,7 @@ export type Database = {
           song_key?: string | null;
           bpm?: number | null;
           genre?: string | null;
-          season?: Database["public"]["Enums"]["song_season"] | null;
-          refreshing_dark_score?: number | null;
-          exciting_wistful_score?: number | null;
+          remarks?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -252,6 +252,114 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      song_categories: {
+        Row: {
+          id: string;
+          song_id: string;
+          category_id: string;
+        };
+        Insert: {
+          id?: string;
+          song_id: string;
+          category_id: string;
+        };
+        Update: {
+          id?: string;
+          song_id?: string;
+          category_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "song_categories_song_id_fkey";
+            columns: ["song_id"];
+            isOneToOne: false;
+            referencedRelation: "songs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "song_categories_category_id_fkey";
+            columns: ["category_id"];
+            isOneToOne: false;
+            referencedRelation: "categories";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attributes: {
+        Row: {
+          id: string;
+          name: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      song_attributes: {
+        Row: {
+          id: string;
+          song_id: string;
+          attribute_id: string;
+          score: number;
+        };
+        Insert: {
+          id?: string;
+          song_id: string;
+          attribute_id: string;
+          score: number;
+        };
+        Update: {
+          id?: string;
+          song_id?: string;
+          attribute_id?: string;
+          score?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "song_attributes_song_id_fkey";
+            columns: ["song_id"];
+            isOneToOne: false;
+            referencedRelation: "songs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "song_attributes_attribute_id_fkey";
+            columns: ["attribute_id"];
+            isOneToOne: false;
+            referencedRelation: "attributes";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      categories: {
+        Row: {
+          id: string;
+          name: string;
+          classification: string;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          classification: string;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          classification?: string;
+          created_at?: string;
+        };
+        Relationships: [];
       };
       album_tracks: {
         Row: {
@@ -519,7 +627,6 @@ export type Database = {
     Enums: {
       artist_type: "group" | "solo" | "other";
       artist_gender: "male" | "female" | "other";
-      song_season: "spring" | "summer" | "fall" | "winter";
     };
     CompositeTypes: Record<string, never>;
   };

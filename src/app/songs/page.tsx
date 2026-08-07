@@ -2,7 +2,6 @@ import Link from "next/link";
 
 import { toggleSongFavorite } from "@/app/actions";
 import { FavoriteButton } from "@/app/favorite-button";
-import { SEASON_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
 const inputClass =
@@ -17,7 +16,8 @@ export default async function SongsPage({
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const artistFilter = typeof params.artist === "string" ? params.artist : "";
   const genreFilter = typeof params.genre === "string" ? params.genre : "";
-  const seasonFilter = typeof params.season === "string" ? params.season : "";
+  const categoryFilter =
+    typeof params.category === "string" ? params.category : "";
   const titleOnly = params.title_only === "on";
 
   const supabase = await createClient();
@@ -30,16 +30,21 @@ export default async function SongsPage({
     { data: tracks },
     { data: artists },
     { data: favs },
+    { data: categories },
+    { data: songCategoriesRaw },
   ] = await Promise.all([
-    supabase
-      .from("songs")
-      .select("id, title, artist_id, genre, season, bpm")
-      .order("title"),
+    supabase.from("songs").select("id, title, artist_id, genre, bpm").order("title"),
     supabase.from("album_tracks").select("song_id, is_title"),
     supabase.from("artists").select("id, name"),
     user
       ? supabase.from("song_favorites").select("song_id").eq("user_id", user.id)
       : Promise.resolve({ data: [] as { song_id: string }[] }),
+    supabase
+      .from("categories")
+      .select("id, name, classification")
+      .order("classification")
+      .order("name"),
+    supabase.from("song_categories").select("song_id, category_id"),
   ]);
 
   const favoritedIds = new Set((favs ?? []).map((fav) => fav.song_id));
@@ -47,6 +52,25 @@ export default async function SongsPage({
   const artistNameById = new Map(
     (artists ?? []).map((artist) => [artist.id, artist.name]),
   );
+  const categoryNameById = new Map(
+    (categories ?? []).map((category) => [category.id, category.name]),
+  );
+  const categoryClassifications = [
+    ...new Set((categories ?? []).map((category) => category.classification)),
+  ];
+  const categoryIdsBySongId = new Map<string, string[]>();
+  const categoryNamesBySongId = new Map<string, string[]>();
+  for (const row of songCategoriesRaw ?? []) {
+    const ids = categoryIdsBySongId.get(row.song_id) ?? [];
+    ids.push(row.category_id);
+    categoryIdsBySongId.set(row.song_id, ids);
+    const name = categoryNameById.get(row.category_id);
+    if (name) {
+      const names = categoryNamesBySongId.get(row.song_id) ?? [];
+      names.push(name);
+      categoryNamesBySongId.set(row.song_id, names);
+    }
+  }
 
   const titleSongIds = new Set(
     (tracks ?? []).filter((track) => track.is_title).map((track) => track.song_id),
@@ -63,7 +87,12 @@ export default async function SongsPage({
 
   const filteredSongs = allSongs.filter((song) => {
     if (genreFilter && song.genre !== genreFilter) return false;
-    if (seasonFilter && song.season !== seasonFilter) return false;
+    if (
+      categoryFilter &&
+      !(categoryIdsBySongId.get(song.id) ?? []).includes(categoryFilter)
+    ) {
+      return false;
+    }
     if (titleOnly && !titleSongIds.has(song.id)) return false;
     if (artistFilter && song.artist_id !== artistFilter) return false;
     if (q) {
@@ -75,7 +104,7 @@ export default async function SongsPage({
   });
 
   const hasActiveFilter = Boolean(
-    q || artistFilter || genreFilter || seasonFilter || titleOnly,
+    q || artistFilter || genreFilter || categoryFilter || titleOnly,
   );
 
   return (
@@ -142,22 +171,28 @@ export default async function SongsPage({
         </div>
         <div className="flex flex-col gap-1">
           <label
-            htmlFor="season"
+            htmlFor="category"
             className="text-sm text-zinc-700 dark:text-zinc-300"
           >
-            계절
+            카테고리
           </label>
           <select
-            id="season"
-            name="season"
-            defaultValue={seasonFilter}
+            id="category"
+            name="category"
+            defaultValue={categoryFilter}
             className={inputClass}
           >
             <option value="">전체</option>
-            {Object.entries(SEASON_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
+            {categoryClassifications.map((classification) => (
+              <optgroup key={classification} label={classification}>
+                {(categories ?? [])
+                  .filter((category) => category.classification === classification)
+                  .map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+              </optgroup>
             ))}
           </select>
         </div>
@@ -199,7 +234,7 @@ export default async function SongsPage({
               <th className="py-2 font-medium">곡 제목</th>
               <th className="py-2 font-medium">아티스트</th>
               <th className="py-2 font-medium">장르</th>
-              <th className="py-2 font-medium">계절</th>
+              <th className="py-2 font-medium">카테고리</th>
               <th className="py-2 font-medium">BPM</th>
             </tr>
           </thead>
@@ -245,7 +280,7 @@ export default async function SongsPage({
                   {song.genre ?? "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                  {song.season ? SEASON_LABEL[song.season] : "-"}
+                  {(categoryNamesBySongId.get(song.id) ?? []).join(", ") || "-"}
                 </td>
                 <td className="py-2 text-zinc-600 dark:text-zinc-400">
                   {song.bpm ?? "-"}

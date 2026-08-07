@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Fragment } from "react";
 
 import { toggleSongFavorite } from "@/app/actions";
-import { SEASON_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function SongDetailPage({
@@ -26,9 +26,7 @@ export default async function SongDetailPage({
   ] = await Promise.all([
     supabase
       .from("songs")
-      .select(
-        "id, title, artist_id, lyrics, song_key, bpm, genre, season, refreshing_dark_score, exciting_wistful_score",
-      )
+      .select("id, title, artist_id, lyrics, song_key, bpm, genre, remarks")
       .eq("id", id)
       .single(),
     supabase
@@ -61,6 +59,35 @@ export default async function SongDetailPage({
     .select("id, name")
     .eq("id", song.artist_id)
     .single();
+
+  const [{ data: songCategoriesRaw }, { data: songAttributesRaw }] =
+    await Promise.all([
+      supabase.from("song_categories").select("category_id").eq("song_id", id),
+      supabase
+        .from("song_attributes")
+        .select("attribute_id, score")
+        .eq("song_id", id),
+    ]);
+
+  const categoryIds = (songCategoriesRaw ?? []).map((row) => row.category_id);
+  const { data: categories } = categoryIds.length
+    ? await supabase
+        .from("categories")
+        .select("id, name, classification")
+        .in("id", categoryIds)
+    : { data: [] };
+
+  const attributeIds = (songAttributesRaw ?? []).map((row) => row.attribute_id);
+  const { data: attributes } = attributeIds.length
+    ? await supabase.from("attributes").select("id, name").in("id", attributeIds)
+    : { data: [] };
+  const attributeNameById = new Map(
+    (attributes ?? []).map((attribute) => [attribute.id, attribute.name]),
+  );
+  const scores = (songAttributesRaw ?? []).map((row) => ({
+    name: attributeNameById.get(row.attribute_id) ?? "(삭제된 속성)",
+    score: row.score,
+  }));
 
   const isFavorited = user
     ? Boolean(
@@ -166,12 +193,26 @@ export default async function SongDetailPage({
         <dd>{song.bpm ?? "-"}</dd>
         <dt>장르</dt>
         <dd>{song.genre ?? "-"}</dd>
-        <dt>계절</dt>
-        <dd>{song.season ? SEASON_LABEL[song.season] : "-"}</dd>
-        <dt>청량-다크 점수</dt>
-        <dd>{song.refreshing_dark_score ?? "-"}</dd>
-        <dt>신남-아련 점수</dt>
-        <dd>{song.exciting_wistful_score ?? "-"}</dd>
+        <dt>카테고리</dt>
+        <dd>
+          {(categories ?? []).length > 0
+            ? (categories ?? [])
+                .map((category) => `${category.classification} · ${category.name}`)
+                .join(", ")
+            : "-"}
+        </dd>
+        {scores.map((entry) => (
+          <Fragment key={entry.name}>
+            <dt>{entry.name}</dt>
+            <dd>{entry.score}</dd>
+          </Fragment>
+        ))}
+        {song.remarks ? (
+          <>
+            <dt>비고</dt>
+            <dd className="whitespace-pre-line">{song.remarks}</dd>
+          </>
+        ) : null}
       </dl>
 
       {(tracksRaw ?? []).length > 0 ? (

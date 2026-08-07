@@ -10,8 +10,12 @@ const initialState: SongFormState = { error: null };
 
 export function NewSongForm({
   artistOptions,
+  categoryOptions,
+  attributeOptions,
 }: {
   artistOptions: { id: string; name: string }[];
+  categoryOptions: { id: string; name: string; classification: string }[];
+  attributeOptions: { id: string; name: string }[];
 }) {
   const [state, formAction, isPending] = useActionState(
     createSong,
@@ -25,6 +29,8 @@ export function NewSongForm({
       isPending={isPending}
       submitLabel="추가"
       artistOptions={artistOptions}
+      categoryOptions={categoryOptions}
+      attributeOptions={attributeOptions}
     >
       <StagedCreditsEditor
         title="작사가"

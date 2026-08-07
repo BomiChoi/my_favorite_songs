@@ -18,6 +18,7 @@ type Album = {
   agency_id: string | null;
   distributor_id: string | null;
   country: string | null;
+  remarks: string | null;
 };
 
 export function EditAlbumForm({

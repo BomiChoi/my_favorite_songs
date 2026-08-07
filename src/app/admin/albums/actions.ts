@@ -26,6 +26,7 @@ type ParsedAlbum =
         album_number: number | null;
         release_date: string | null;
         country: string | null;
+        remarks: string | null;
       };
       agencyId: string | null;
       newAgencyName: string | null;
@@ -89,6 +90,7 @@ function parseAlbumForm(formData: FormData): ParsedAlbum {
       album_number: albumNumber,
       release_date: asNullableString(formData.get("release_date")),
       country: asNullableString(formData.get("country")),
+      remarks: asNullableString(formData.get("remarks")),
     },
     agencyId:
       !isNewAgency && typeof agencyIdRaw === "string" && agencyIdRaw

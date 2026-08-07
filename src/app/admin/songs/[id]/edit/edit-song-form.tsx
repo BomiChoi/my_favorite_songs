@@ -15,17 +15,21 @@ type Song = {
   song_key: string | null;
   bpm: number | null;
   genre: string | null;
-  season: string | null;
-  refreshing_dark_score: number | null;
-  exciting_wistful_score: number | null;
+  remarks: string | null;
+  categoryIds: string[];
+  scoresByAttributeId: Record<string, number>;
 };
 
 export function EditSongForm({
   song,
   artistOptions,
+  categoryOptions,
+  attributeOptions,
 }: {
   song: Song;
   artistOptions: { id: string; name: string }[];
+  categoryOptions: { id: string; name: string; classification: string }[];
+  attributeOptions: { id: string; name: string }[];
 }) {
   const updateSongWithId = updateSong.bind(null, song.id);
   const [state, formAction, isPending] = useActionState(
@@ -41,6 +45,8 @@ export function EditSongForm({
         isPending={isPending}
         submitLabel="저장"
         artistOptions={artistOptions}
+        categoryOptions={categoryOptions}
+        attributeOptions={attributeOptions}
         defaultValues={song}
       />
 

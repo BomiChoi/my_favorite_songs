@@ -4,13 +4,6 @@ export const ARTIST_TYPE_LABEL: Record<string, string> = {
   other: "기타",
 };
 
-export const SEASON_LABEL: Record<string, string> = {
-  spring: "봄",
-  summer: "여름",
-  fall: "가을",
-  winter: "겨울",
-};
-
 export const GENDER_LABEL: Record<string, string> = {
   male: "남성",
   female: "여성",

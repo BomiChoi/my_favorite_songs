@@ -21,7 +21,7 @@ export default async function EditArtistPage({
     supabase
       .from("artists")
       .select(
-        "id, name, real_name, type, gender, birth_date, agency_id, debut_date",
+        "id, name, real_name, type, gender, birth_date, agency_id, debut_date, remarks",
       )
       .eq("id", id)
       .single(),

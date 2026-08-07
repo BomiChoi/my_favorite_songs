@@ -6,13 +6,15 @@ import { redirect } from "next/navigation";
 import {
   parseStagedCredits,
   resolveArtistIdsForCredits,
+  resolveOptionalCategoryId,
 } from "@/app/admin/_lib/quick-create";
 import { createClient } from "@/lib/supabase/server";
-import type { Database } from "@/types/database";
 
-type SongSeason = Database["public"]["Enums"]["song_season"];
+type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
 export type SongFormState = { error: string | null };
+
+const SCORE_FIELD_PREFIX = "score_";
 
 type ParsedSong =
   | {
@@ -24,10 +26,12 @@ type ParsedSong =
         song_key: string | null;
         bpm: number | null;
         genre: string | null;
-        season: SongSeason | null;
-        refreshing_dark_score: number | null;
-        exciting_wistful_score: number | null;
+        remarks: string | null;
       };
+      categoryIds: string[];
+      newCategoryName: string | null;
+      newCategoryClassification: string | null;
+      scores: { attributeId: string; score: number }[];
     }
   | { ok: false; error: string };
 
@@ -35,23 +39,12 @@ function asNullableString(value: FormDataEntryValue | null): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function parseScore(
-  raw: FormDataEntryValue | null,
-  label: string,
-): { ok: true; value: number | null } | { ok: false; error: string } {
-  if (typeof raw !== "string" || !raw.trim()) return { ok: true, value: null };
-  const num = Number(raw);
-  if (!Number.isInteger(num) || num < -50 || num > 50) {
-    return { ok: false, error: `${label}는 -50에서 50 사이의 정수여야 합니다.` };
-  }
-  return { ok: true, value: num };
-}
-
 function parseSongForm(formData: FormData): ParsedSong {
   const title = formData.get("title");
   const artistId = formData.get("artist_id");
   const bpmRaw = formData.get("bpm");
-  const seasonRaw = formData.get("season");
+  const newCategoryName = formData.get("new_category_name");
+  const newCategoryClassification = formData.get("new_category_classification");
 
   if (typeof title !== "string" || !title.trim()) {
     return { ok: false, error: "곡 제목을 입력해주세요." };
@@ -69,25 +62,35 @@ function parseSongForm(formData: FormData): ParsedSong {
     bpm = parsedBpm;
   }
 
-  let season: SongSeason | null = null;
-  if (typeof seasonRaw === "string" && seasonRaw) {
-    if (!["spring", "summer", "fall", "winter"].includes(seasonRaw)) {
-      return { ok: false, error: "계절 값이 올바르지 않습니다." };
-    }
-    season = seasonRaw as SongSeason;
+  const hasNewCategory =
+    (typeof newCategoryName === "string" && newCategoryName.trim()) ||
+    (typeof newCategoryClassification === "string" &&
+      newCategoryClassification.trim());
+  if (
+    hasNewCategory &&
+    (typeof newCategoryName !== "string" ||
+      !newCategoryName.trim() ||
+      typeof newCategoryClassification !== "string" ||
+      !newCategoryClassification.trim())
+  ) {
+    return { ok: false, error: "새 카테고리명과 분류를 모두 입력해주세요." };
   }
 
-  const refreshing = parseScore(
-    formData.get("refreshing_dark_score"),
-    "청량-다크 점수",
-  );
-  if (!refreshing.ok) return refreshing;
+  const categoryIds = formData
+    .getAll("category_ids")
+    .filter((value): value is string => typeof value === "string" && value !== "");
 
-  const exciting = parseScore(
-    formData.get("exciting_wistful_score"),
-    "신남-아련 점수",
-  );
-  if (!exciting.ok) return exciting;
+  const scores: { attributeId: string; score: number }[] = [];
+  for (const [key, value] of formData.entries()) {
+    if (!key.startsWith(SCORE_FIELD_PREFIX)) continue;
+    if (typeof value !== "string" || !value.trim()) continue;
+    const attributeId = key.slice(SCORE_FIELD_PREFIX.length);
+    const num = Number(value);
+    if (!Number.isInteger(num) || num < -50 || num > 50) {
+      return { ok: false, error: "속성 점수는 -50에서 50 사이의 정수여야 합니다." };
+    }
+    scores.push({ attributeId, score: num });
+  }
 
   return {
     ok: true,
@@ -98,11 +101,68 @@ function parseSongForm(formData: FormData): ParsedSong {
       song_key: asNullableString(formData.get("song_key")),
       bpm,
       genre: asNullableString(formData.get("genre")),
-      season,
-      refreshing_dark_score: refreshing.value,
-      exciting_wistful_score: exciting.value,
+      remarks: asNullableString(formData.get("remarks")),
     },
+    categoryIds,
+    newCategoryName: hasNewCategory ? (newCategoryName as string).trim() : null,
+    newCategoryClassification: hasNewCategory
+      ? (newCategoryClassification as string).trim()
+      : null,
+    scores,
   };
+}
+
+async function syncSongCategories(
+  supabase: SupabaseServerClient,
+  songId: string,
+  categoryIds: string[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error: deleteError } = await supabase
+    .from("song_categories")
+    .delete()
+    .eq("song_id", songId);
+  if (deleteError) {
+    return { ok: false, error: `카테고리 저장에 실패했습니다: ${deleteError.message}` };
+  }
+  if (categoryIds.length > 0) {
+    const { error } = await supabase.from("song_categories").insert(
+      categoryIds.map((categoryId) => ({
+        song_id: songId,
+        category_id: categoryId,
+      })),
+    );
+    if (error) {
+      return { ok: false, error: `카테고리 저장에 실패했습니다: ${error.message}` };
+    }
+  }
+  return { ok: true };
+}
+
+async function syncSongAttributes(
+  supabase: SupabaseServerClient,
+  songId: string,
+  scores: { attributeId: string; score: number }[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { error: deleteError } = await supabase
+    .from("song_attributes")
+    .delete()
+    .eq("song_id", songId);
+  if (deleteError) {
+    return { ok: false, error: `속성 점수 저장에 실패했습니다: ${deleteError.message}` };
+  }
+  if (scores.length > 0) {
+    const { error } = await supabase.from("song_attributes").insert(
+      scores.map(({ attributeId, score }) => ({
+        song_id: songId,
+        attribute_id: attributeId,
+        score,
+      })),
+    );
+    if (error) {
+      return { ok: false, error: `속성 점수 저장에 실패했습니다: ${error.message}` };
+    }
+  }
+  return { ok: true };
 }
 
 export async function createSong(
@@ -136,6 +196,16 @@ export async function createSong(
     lyricists.value.length + composers.value.length,
   );
 
+  const resolvedCategory = await resolveOptionalCategoryId(supabase, {
+    newName: parsed.newCategoryName,
+    newClassification: parsed.newCategoryClassification,
+  });
+  if (!resolvedCategory.ok) return { error: resolvedCategory.error };
+  const categoryIds = [
+    ...parsed.categoryIds,
+    ...(resolvedCategory.id ? [resolvedCategory.id] : []),
+  ];
+
   const { data: song, error } = await supabase
     .from("songs")
     .insert(parsed.value)
@@ -145,6 +215,12 @@ export async function createSong(
   if (error || !song) {
     return { error: `저장에 실패했습니다: ${error?.message ?? "알 수 없는 오류"}` };
   }
+
+  const categoriesSynced = await syncSongCategories(supabase, song.id, categoryIds);
+  if (!categoriesSynced.ok) return { error: categoriesSynced.error };
+
+  const attributesSynced = await syncSongAttributes(supabase, song.id, parsed.scores);
+  if (!attributesSynced.ok) return { error: attributesSynced.error };
 
   if (lyricists.value.length > 0) {
     const { error: lyricistsError } = await supabase.from("lyricists").insert(
@@ -198,6 +274,17 @@ export async function updateSong(
   if (!parsed.ok) return { error: parsed.error };
 
   const supabase = await createClient();
+
+  const resolvedCategory = await resolveOptionalCategoryId(supabase, {
+    newName: parsed.newCategoryName,
+    newClassification: parsed.newCategoryClassification,
+  });
+  if (!resolvedCategory.ok) return { error: resolvedCategory.error };
+  const categoryIds = [
+    ...parsed.categoryIds,
+    ...(resolvedCategory.id ? [resolvedCategory.id] : []),
+  ];
+
   const { error } = await supabase
     .from("songs")
     .update(parsed.value)
@@ -206,6 +293,12 @@ export async function updateSong(
   if (error) {
     return { error: `저장에 실패했습니다: ${error.message}` };
   }
+
+  const categoriesSynced = await syncSongCategories(supabase, id, categoryIds);
+  if (!categoriesSynced.ok) return { error: categoriesSynced.error };
+
+  const attributesSynced = await syncSongAttributes(supabase, id, parsed.scores);
+  if (!attributesSynced.ok) return { error: attributesSynced.error };
 
   revalidatePath("/admin/songs");
   redirect("/admin/songs");

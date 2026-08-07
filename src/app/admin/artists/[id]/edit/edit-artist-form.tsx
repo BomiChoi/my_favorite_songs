@@ -16,6 +16,7 @@ type Artist = {
   birth_date: string | null;
   agency_id: string | null;
   debut_date: string | null;
+  remarks: string | null;
 };
 
 export function EditArtistForm({
