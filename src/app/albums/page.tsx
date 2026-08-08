@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { toggleAlbumFavorite } from "@/app/actions";
 import { FavoriteButton } from "@/app/favorite-button";
+import { SortableTh, sortByField, toParamsRecord, type SortDir } from "@/app/sortable-th";
 import { createClient } from "@/lib/supabase/server";
 
 const inputClass =
@@ -17,6 +18,10 @@ export default async function AlbumsPage({
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const artistFilter = typeof params.artist === "string" ? params.artist : "";
   const yearFilter = typeof params.year === "string" ? params.year : "";
+  const view = params.view === "table" ? "table" : "grid";
+  const sortField = typeof params.sort === "string" ? params.sort : "";
+  const sortDir: SortDir =
+    params.dir === "asc" || params.dir === "desc" ? params.dir : "";
 
   const supabase = await createClient();
   const {
@@ -75,7 +80,34 @@ export default async function AlbumsPage({
     return true;
   });
 
+  const sortedAlbums = sortByField(filteredAlbums, sortField, sortDir, (album, field) => {
+    switch (field) {
+      case "title":
+        return album.title;
+      case "artist":
+        return artistNameById.get(album.artist_id) ?? "";
+      case "album_type":
+        return album.album_type;
+      case "release_date":
+        return album.release_date;
+      default:
+        return null;
+    }
+  });
+
   const hasActiveFilter = Boolean(q || artistFilter || yearFilter);
+  const paramsRecord = toParamsRecord(params);
+
+  function buildViewHref(nextView: "grid" | "table"): string {
+    const p = new URLSearchParams(paramsRecord);
+    if (nextView === "grid") {
+      p.delete("view");
+    } else {
+      p.set("view", nextView);
+    }
+    const query = p.toString();
+    return query ? `/albums?${query}` : "/albums";
+  }
 
   return (
     <div className="flex flex-1 flex-col gap-6 px-6 py-8">
@@ -155,6 +187,29 @@ export default async function AlbumsPage({
         ) : null}
       </form>
 
+      <div className="flex gap-3 text-sm">
+        <Link
+          href={buildViewHref("grid")}
+          className={
+            view === "grid"
+              ? "font-semibold text-black dark:text-zinc-50"
+              : "text-zinc-500 hover:underline dark:text-zinc-500"
+          }
+        >
+          커버로 보기
+        </Link>
+        <Link
+          href={buildViewHref("table")}
+          className={
+            view === "table"
+              ? "font-semibold text-black dark:text-zinc-50"
+              : "text-zinc-500 hover:underline dark:text-zinc-500"
+          }
+        >
+          표로 보기
+        </Link>
+      </div>
+
       {error ? (
         <p className="text-red-600 dark:text-red-400">{error.message}</p>
       ) : allAlbums.length === 0 ? (
@@ -165,9 +220,91 @@ export default async function AlbumsPage({
         <p className="text-zinc-500 dark:text-zinc-500">
           조건에 맞는 앨범이 없습니다.
         </p>
+      ) : view === "table" ? (
+        <table className="w-full max-w-3xl border-collapse text-left text-sm">
+          <thead>
+            <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+              <th className="py-2 font-medium"></th>
+              <SortableTh
+                label="앨범 제목"
+                field="title"
+                sortField={sortField}
+                sortDir={sortDir}
+                basePath="/albums"
+                params={paramsRecord}
+              />
+              <SortableTh
+                label="아티스트"
+                field="artist"
+                sortField={sortField}
+                sortDir={sortDir}
+                basePath="/albums"
+                params={paramsRecord}
+              />
+              <SortableTh
+                label="종류"
+                field="album_type"
+                sortField={sortField}
+                sortDir={sortDir}
+                basePath="/albums"
+                params={paramsRecord}
+              />
+              <SortableTh
+                label="발매일"
+                field="release_date"
+                sortField={sortField}
+                sortDir={sortDir}
+                basePath="/albums"
+                params={paramsRecord}
+              />
+            </tr>
+          </thead>
+          <tbody>
+            {sortedAlbums.map((album) => (
+              <tr
+                key={album.id}
+                className="border-b border-zinc-100 dark:border-zinc-900"
+              >
+                <td className="py-2">
+                  <FavoriteButton
+                    isFavorited={favoritedIds.has(album.id)}
+                    isLoggedIn={Boolean(user)}
+                    toggleAction={toggleAlbumFavorite.bind(
+                      null,
+                      album.id,
+                      favoritedIds.has(album.id),
+                    )}
+                  />
+                </td>
+                <td className="py-2">
+                  <Link
+                    href={`/albums/${album.id}`}
+                    className="text-black hover:underline dark:text-zinc-50"
+                  >
+                    {album.title}
+                  </Link>
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  <Link
+                    href={`/artists/${album.artist_id}`}
+                    className="hover:underline"
+                  >
+                    {artistNameById.get(album.artist_id) ?? "-"}
+                  </Link>
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {album.album_type}
+                </td>
+                <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                  {album.release_date ?? "-"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {filteredAlbums.map((album) => (
+          {sortedAlbums.map((album) => (
             <div key={album.id} className="relative flex flex-col gap-2">
               <Link href={`/albums/${album.id}`} className="flex flex-col gap-2">
                 <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">

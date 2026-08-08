@@ -1,29 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
-type Point = { id: string; title: string; x: number; y: number };
 type Artist = { id: string; name: string };
+type Song = { id: string; title: string; artist_id: string };
+type Attribute = { id: string; name: string };
+type SongAttribute = { song_id: string; attribute_id: string; score: number };
 
-// Validated categorical palette, slots 1-3 (all-pairs safe for scatter).
-// See dataviz skill: references/palette.md.
-const SERIES_FILL = [
-  "fill-[#2a78d6] dark:fill-[#3987e5]",
-  "fill-[#eb6834] dark:fill-[#d95926]",
-  "fill-[#1baf7a] dark:fill-[#199e70]",
-];
-const SERIES_BG = [
-  "bg-[#2a78d6] dark:bg-[#3987e5]",
-  "bg-[#eb6834] dark:bg-[#d95926]",
-  "bg-[#1baf7a] dark:bg-[#199e70]",
-];
+// Validated categorical palette, slot 1 (see dataviz skill: references/palette.md).
+const SERIES_FILL = "fill-[#2a78d6] dark:fill-[#3987e5]";
 
 const MARGIN = 44;
 const PLOT_SIZE = 420;
 const SIZE = PLOT_SIZE + MARGIN * 2;
 const CENTER = MARGIN + PLOT_SIZE / 2;
 const SCALE_MAX = 50;
+
+const DEFAULT_X_ATTRIBUTE = "청량-다크 점수";
+const DEFAULT_Y_ATTRIBUTE = "신남-아련 점수";
 
 function scaleX(value: number) {
   return CENTER + (value / SCALE_MAX) * (PLOT_SIZE / 2);
@@ -32,126 +27,229 @@ function scaleY(value: number) {
   return CENTER - (value / SCALE_MAX) * (PLOT_SIZE / 2);
 }
 
-type Hovered = {
-  key: string;
-  title: string;
-  artistName: string;
-  x: number;
-  y: number;
-  px: number;
-  py: number;
-};
+// "청량-다크 점수" -> ["청량", "다크"]; returns null when the name doesn't
+// follow the "A-B" pole-naming convention.
+function splitPoles(name: string | undefined): [string, string] | null {
+  if (!name) return null;
+  const stripped = name.replace(/\s*점수\s*$/, "").trim();
+  const idx = stripped.indexOf("-");
+  if (idx <= 0 || idx >= stripped.length - 1) return null;
+  const a = stripped.slice(0, idx).trim();
+  const b = stripped.slice(idx + 1).trim();
+  return a && b ? [a, b] : null;
+}
 
 export function ClassificationChart({
   artists,
-  songsByArtist,
+  songs,
+  attributes,
+  songAttributes,
 }: {
   artists: Artist[];
-  songsByArtist: Record<string, Point[]>;
+  songs: Song[];
+  attributes: Attribute[];
+  songAttributes: SongAttribute[];
 }) {
-  const [slots, setSlots] = useState<(string | null)[]>([null, null, null]);
-  const [hovered, setHovered] = useState<Hovered | null>(null);
+  const [selectedArtistId, setSelectedArtistId] = useState("");
+  const [xAttributeId, setXAttributeId] = useState(() => {
+    const preferred = attributes.find((a) => a.name === DEFAULT_X_ATTRIBUTE);
+    return preferred?.id ?? attributes[0]?.id ?? "";
+  });
+  const [yAttributeId, setYAttributeId] = useState(() => {
+    const preferred = attributes.find((a) => a.name === DEFAULT_Y_ATTRIBUTE);
+    if (preferred) return preferred.id;
+    const fallback = attributes.find((a) => a.id !== xAttributeId);
+    return fallback?.id ?? attributes[1]?.id ?? "";
+  });
+  const [flipX, setFlipX] = useState(false);
+  const [flipY, setFlipY] = useState(false);
 
-  function toggleArtist(artistId: string) {
-    setSlots((prev) => {
-      const idx = prev.indexOf(artistId);
-      if (idx !== -1) {
-        const next = [...prev];
-        next[idx] = null;
-        return next;
+  const scoresBySongId = useMemo(() => {
+    const map = new Map<string, Record<string, number>>();
+    for (const row of songAttributes) {
+      const entry = map.get(row.song_id) ?? {};
+      entry[row.attribute_id] = row.score;
+      map.set(row.song_id, entry);
+    }
+    return map;
+  }, [songAttributes]);
+
+  const plotted = useMemo(() => {
+    if (!selectedArtistId || !xAttributeId || !yAttributeId) return [];
+    return songs
+      .filter((song) => song.artist_id === selectedArtistId)
+      .flatMap((song) => {
+        const scores = scoresBySongId.get(song.id);
+        const rawX = scores?.[xAttributeId];
+        const rawY = scores?.[yAttributeId];
+        if (rawX == null || rawY == null) return [];
+        return [
+          {
+            id: song.id,
+            title: song.title,
+            x: flipX ? -rawX : rawX,
+            y: flipY ? -rawY : rawY,
+          },
+        ];
+      });
+  }, [songs, selectedArtistId, xAttributeId, yAttributeId, flipX, flipY, scoresBySongId]);
+
+  // Greedily push a point's title label downward until it no longer overlaps
+  // an already-placed label, so titles stay readable when points cluster.
+  const labelYById = useMemo(() => {
+    const LABEL_HEIGHT = 14;
+    const items = plotted
+      .map((point) => ({
+        id: point.id,
+        px: scaleX(point.x),
+        py: scaleY(point.y),
+        x1: scaleX(point.x) + 8,
+        width: point.title.length * 6.5 + 10,
+      }))
+      .sort((a, b) => a.py - b.py || a.px - b.px);
+
+    const placed: { x1: number; x2: number; y1: number; y2: number }[] = [];
+    const result = new Map<string, number>();
+    for (const item of items) {
+      let labelY = item.py;
+      const x1 = item.x1;
+      const x2 = x1 + item.width;
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const y1 = labelY - LABEL_HEIGHT / 2;
+        const y2 = labelY + LABEL_HEIGHT / 2;
+        const collides = placed.some(
+          (box) => x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1,
+        );
+        if (!collides) break;
+        labelY += LABEL_HEIGHT;
       }
-      const freeIdx = prev.indexOf(null);
-      if (freeIdx === -1) return prev;
-      const next = [...prev];
-      next[freeIdx] = artistId;
-      return next;
-    });
+      placed.push({
+        x1,
+        x2,
+        y1: labelY - LABEL_HEIGHT / 2,
+        y2: labelY + LABEL_HEIGHT / 2,
+      });
+      result.set(item.id, labelY);
+    }
+    return result;
+  }, [plotted]);
+
+  const xAttribute = attributes.find((a) => a.id === xAttributeId);
+  const yAttribute = attributes.find((a) => a.id === yAttributeId);
+  const xPoles = splitPoles(xAttribute?.name);
+  const yPoles = splitPoles(yAttribute?.name);
+  const xPosLabel = xPoles?.[0] ?? xAttribute?.name ?? "";
+  const xNegLabel = xPoles?.[1] ?? null;
+  const yPosLabel = yPoles?.[0] ?? yAttribute?.name ?? "";
+  const yNegLabel = yPoles?.[1] ?? null;
+  const rightLabel = flipX ? (xNegLabel ?? "") : xPosLabel;
+  const leftLabel = flipX ? xPosLabel : (xNegLabel ?? "");
+  const topLabel = flipY ? (yNegLabel ?? "") : yPosLabel;
+  const bottomLabel = flipY ? yPosLabel : (yNegLabel ?? "");
+
+  const selectClass =
+    "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50";
+  const labelClass = "text-sm text-zinc-700 dark:text-zinc-300";
+
+  if (attributes.length === 0) {
+    return (
+      <p className="text-sm text-zinc-500 dark:text-zinc-500">
+        속성이 아직 없습니다. 관리자 페이지에서 속성을 추가하면 여기에 표시돼요.
+      </p>
+    );
   }
-
-  const artistById = new Map(artists.map((artist) => [artist.id, artist]));
-  const selected = slots
-    .map((id, slotIndex) =>
-      id ? { artist: artistById.get(id)!, slotIndex } : null,
-    )
-    .filter((entry): entry is { artist: Artist; slotIndex: number } => entry !== null);
-
-  const allFull = slots.every((slot) => slot !== null);
-
-  const plotted = selected.flatMap(({ artist, slotIndex }) =>
-    (songsByArtist[artist.id] ?? []).map((song) => ({
-      ...song,
-      artistId: artist.id,
-      artistName: artist.name,
-      slotIndex,
-    })),
-  );
-
-  const tooltipWidth = 180;
-  const tooltipHeight = 56;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap gap-3">
-          {artists.map((artist) => {
-            const isSelected = slots.includes(artist.id);
-            return (
-              <label
-                key={artist.id}
-                className={`flex items-center gap-1.5 text-sm ${
-                  !isSelected && allFull
-                    ? "text-zinc-400 dark:text-zinc-600"
-                    : "text-zinc-700 dark:text-zinc-300"
-                }`}
-              >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  disabled={!isSelected && allFull}
-                  onChange={() => toggleArtist(artist.id)}
-                />
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="classification-artist" className={labelClass}>
+            아티스트
+          </label>
+          <select
+            id="classification-artist"
+            value={selectedArtistId}
+            onChange={(event) => setSelectedArtistId(event.target.value)}
+            className={selectClass}
+          >
+            <option value="">선택하세요</option>
+            {artists.map((artist) => (
+              <option key={artist.id} value={artist.id}>
                 {artist.name}
-              </label>
-            );
-          })}
+              </option>
+            ))}
+          </select>
         </div>
-        <p className="text-xs text-zinc-500 dark:text-zinc-500">
-          최대 3명까지 함께 비교할 수 있어요.
-        </p>
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor="classification-x" className={labelClass}>
+            가로축
+          </label>
+          <select
+            id="classification-x"
+            value={xAttributeId}
+            onChange={(event) => setXAttributeId(event.target.value)}
+            className={selectClass}
+          >
+            {attributes.map((attribute) => (
+              <option key={attribute.id} value={attribute.id}>
+                {attribute.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="flex items-center gap-1.5 pb-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            type="checkbox"
+            checked={flipX}
+            onChange={(event) => setFlipX(event.target.checked)}
+          />
+          좌/우 바꾸기
+        </label>
+
+        <div className="flex flex-col gap-1">
+          <label htmlFor="classification-y" className={labelClass}>
+            세로축
+          </label>
+          <select
+            id="classification-y"
+            value={yAttributeId}
+            onChange={(event) => setYAttributeId(event.target.value)}
+            className={selectClass}
+          >
+            {attributes.map((attribute) => (
+              <option key={attribute.id} value={attribute.id}>
+                {attribute.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <label className="flex items-center gap-1.5 pb-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <input
+            type="checkbox"
+            checked={flipY}
+            onChange={(event) => setFlipY(event.target.checked)}
+          />
+          상/하 바꾸기
+        </label>
       </div>
 
-      {artists.length === 0 ? (
-        <p className="text-sm text-zinc-500 dark:text-zinc-500">
-          청량-다크 점수와 신남-아련 점수가 모두 입력된 곡이 아직 없습니다.
-          관리자 페이지에서 곡에 점수를 입력하면 여기에 표시돼요.
-        </p>
-      ) : selected.length === 0 ? (
+      {!selectedArtistId ? (
         <p className="text-sm text-zinc-500 dark:text-zinc-500">
           아티스트를 선택하면 분류표에 곡이 표시돼요.
         </p>
+      ) : plotted.length === 0 ? (
+        <p className="text-sm text-zinc-500 dark:text-zinc-500">
+          선택한 아티스트 중 두 속성 점수가 모두 입력된 곡이 없습니다.
+        </p>
       ) : (
         <>
-          {selected.length >= 2 ? (
-            <div className="flex flex-wrap gap-3 text-sm">
-              {selected.map(({ artist, slotIndex }) => (
-                <span key={artist.id} className="flex items-center gap-1.5">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${SERIES_BG[slotIndex]}`}
-                  />
-                  <span className="text-zinc-700 dark:text-zinc-300">
-                    {artist.name}
-                  </span>
-                </span>
-              ))}
-            </div>
-          ) : null}
-
           <div className="w-full max-w-xl">
             <svg
               viewBox={`0 0 ${SIZE} ${SIZE}`}
               className="w-full"
               role="img"
-              aria-label="노래 분류표: 가로축 청량-다크 점수, 세로축 신남-아련 점수"
+              aria-label={`노래 분류표: 가로축 ${xAttribute?.name ?? ""}, 세로축 ${yAttribute?.name ?? ""}`}
             >
               <rect
                 x={MARGIN}
@@ -202,110 +300,87 @@ export function ClassificationChart({
                 strokeWidth={1}
               />
 
-              <text
-                x={MARGIN + PLOT_SIZE + 8}
-                y={CENTER}
-                dominantBaseline="middle"
-                className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
-              >
-                청량
-              </text>
-              <text
-                x={MARGIN - 8}
-                y={CENTER}
-                dominantBaseline="middle"
-                textAnchor="end"
-                className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
-              >
-                다크
-              </text>
-              <text
-                x={CENTER}
-                y={MARGIN - 12}
-                textAnchor="middle"
-                className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
-              >
-                신남
-              </text>
-              <text
-                x={CENTER}
-                y={MARGIN + PLOT_SIZE + 22}
-                textAnchor="middle"
-                className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
-              >
-                아련
-              </text>
+              {rightLabel ? (
+                <text
+                  x={MARGIN + PLOT_SIZE + 8}
+                  y={CENTER}
+                  dominantBaseline="middle"
+                  className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
+                >
+                  {rightLabel}
+                </text>
+              ) : null}
+              {leftLabel ? (
+                <text
+                  x={MARGIN - 8}
+                  y={CENTER}
+                  dominantBaseline="middle"
+                  textAnchor="end"
+                  className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
+                >
+                  {leftLabel}
+                </text>
+              ) : null}
+              {topLabel ? (
+                <text
+                  x={CENTER}
+                  y={MARGIN - 12}
+                  textAnchor="middle"
+                  className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
+                >
+                  {topLabel}
+                </text>
+              ) : null}
+              {bottomLabel ? (
+                <text
+                  x={CENTER}
+                  y={MARGIN + PLOT_SIZE + 22}
+                  textAnchor="middle"
+                  className="fill-zinc-500 dark:fill-zinc-400 text-[13px]"
+                >
+                  {bottomLabel}
+                </text>
+              ) : null}
 
               {plotted.map((point) => {
                 const px = scaleX(point.x);
                 const py = scaleY(point.y);
-                const key = `${point.artistId}-${point.id}`;
+                const labelY = labelYById.get(point.id) ?? py;
                 return (
                   <a
-                    key={key}
+                    key={point.id}
                     href={`/songs/${point.id}`}
-                    aria-label={`${point.title} · ${point.artistName}, 노래 상세로 이동`}
-                    onMouseEnter={() =>
-                      setHovered({
-                        key,
-                        title: point.title,
-                        artistName: point.artistName,
-                        x: point.x,
-                        y: point.y,
-                        px,
-                        py,
-                      })
-                    }
-                    onMouseLeave={() => setHovered(null)}
-                    onFocus={() =>
-                      setHovered({
-                        key,
-                        title: point.title,
-                        artistName: point.artistName,
-                        x: point.x,
-                        y: point.y,
-                        px,
-                        py,
-                      })
-                    }
-                    onBlur={() => setHovered(null)}
+                    aria-label={`${point.title}, 노래 상세로 이동`}
                   >
+                    {Math.abs(labelY - py) > 1 ? (
+                      <line
+                        x1={px}
+                        y1={py}
+                        x2={px + 6}
+                        y2={labelY}
+                        className="stroke-zinc-300 dark:stroke-zinc-700"
+                        strokeWidth={1}
+                      />
+                    ) : null}
                     <circle cx={px} cy={py} r={12} fill="transparent" />
                     <circle
                       cx={px}
                       cy={py}
                       r={5}
                       strokeWidth={2}
-                      className={`${SERIES_FILL[point.slotIndex]} stroke-[#fcfcfb] dark:stroke-[#1a1a19]`}
+                      className={`${SERIES_FILL} stroke-[#fcfcfb] dark:stroke-[#1a1a19]`}
                     />
+                    <text
+                      x={px + 8}
+                      y={labelY}
+                      dominantBaseline="middle"
+                      className="fill-zinc-700 text-[11px] dark:fill-zinc-300"
+                    >
+                      {point.title}
+                    </text>
                   </a>
                 );
               })}
-
-              {hovered ? (
-                <foreignObject
-                  x={Math.min(
-                    Math.max(hovered.px - tooltipWidth / 2, 4),
-                    SIZE - tooltipWidth - 4,
-                  )}
-                  y={Math.max(hovered.py - tooltipHeight - 12, 4)}
-                  width={tooltipWidth}
-                  height={tooltipHeight}
-                  className="pointer-events-none overflow-visible"
-                >
-                  <div className="rounded-md border border-zinc-200 bg-white px-2 py-1.5 text-xs shadow-sm dark:border-zinc-700 dark:bg-zinc-900">
-                    <p className="truncate font-medium text-black dark:text-zinc-50">
-                      {hovered.title}
-                    </p>
-                    <p className="truncate text-zinc-600 dark:text-zinc-400">
-                      {hovered.artistName}
-                    </p>
-                    <p className="text-zinc-500 dark:text-zinc-500">
-                      청량-다크 {hovered.x} · 신남-아련 {hovered.y}
-                    </p>
-                  </div>
-                </foreignObject>
-              ) : null}
             </svg>
           </div>
 
@@ -313,48 +388,38 @@ export function ClassificationChart({
             <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
               표로 보기
             </h2>
-            {plotted.length === 0 ? (
-              <p className="text-sm text-zinc-500 dark:text-zinc-500">
-                선택한 아티스트 중 점수가 입력된 곡이 없습니다.
-              </p>
-            ) : (
-              <table className="w-full max-w-2xl border-collapse text-left text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
-                    <th className="py-2 font-medium">곡 제목</th>
-                    <th className="py-2 font-medium">아티스트</th>
-                    <th className="py-2 font-medium">청량-다크</th>
-                    <th className="py-2 font-medium">신남-아련</th>
+            <table className="w-full max-w-2xl border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+                  <th className="py-2 font-medium">곡 제목</th>
+                  <th className="py-2 font-medium">{xAttribute?.name}</th>
+                  <th className="py-2 font-medium">{yAttribute?.name}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plotted.map((point) => (
+                  <tr
+                    key={point.id}
+                    className="border-b border-zinc-100 dark:border-zinc-900"
+                  >
+                    <td className="py-2">
+                      <Link
+                        href={`/songs/${point.id}`}
+                        className="text-black hover:underline dark:text-zinc-50"
+                      >
+                        {point.title}
+                      </Link>
+                    </td>
+                    <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                      {point.x}
+                    </td>
+                    <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                      {point.y}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {plotted.map((point) => (
-                    <tr
-                      key={`${point.artistId}-${point.id}`}
-                      className="border-b border-zinc-100 dark:border-zinc-900"
-                    >
-                      <td className="py-2">
-                        <Link
-                          href={`/songs/${point.id}`}
-                          className="text-black hover:underline dark:text-zinc-50"
-                        >
-                          {point.title}
-                        </Link>
-                      </td>
-                      <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                        {point.artistName}
-                      </td>
-                      <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                        {point.x}
-                      </td>
-                      <td className="py-2 text-zinc-600 dark:text-zinc-400">
-                        {point.y}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+                ))}
+              </tbody>
+            </table>
           </div>
         </>
       )}

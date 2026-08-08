@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useState } from "react";
 
 import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
+import { DateInput } from "@/app/admin/_lib/date-input";
 
 type ArtistOption = { id: string; name: string };
 type AgencyOption = { id: string; name: string };
@@ -128,12 +129,10 @@ export function AlbumForm({
         <label htmlFor="release_date" className={labelClass}>
           발매일
         </label>
-        <input
+        <DateInput
           id="release_date"
           name="release_date"
-          type="date"
-          defaultValue={defaultValues?.release_date ?? ""}
-          className={inputClass}
+          defaultValue={defaultValues?.release_date}
         />
       </div>
 

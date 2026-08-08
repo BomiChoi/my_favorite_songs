@@ -9,6 +9,7 @@ import {
   resolveOptionalCategoryId,
 } from "@/app/admin/_lib/quick-create";
 import { createClient } from "@/lib/supabase/server";
+import { isYoutubeUrl } from "@/lib/youtube";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createClient>>;
 
@@ -27,6 +28,7 @@ type ParsedSong =
         bpm: number | null;
         genre: string | null;
         remarks: string | null;
+        music_video_url: string | null;
       };
       categoryIds: string[];
       newCategoryName: string | null;
@@ -56,8 +58,8 @@ function parseSongForm(formData: FormData): ParsedSong {
   let bpm: number | null = null;
   if (typeof bpmRaw === "string" && bpmRaw.trim()) {
     const parsedBpm = Number(bpmRaw);
-    if (!Number.isInteger(parsedBpm) || parsedBpm <= 0) {
-      return { ok: false, error: "BPM은 양의 정수여야 합니다." };
+    if (!Number.isFinite(parsedBpm) || parsedBpm <= 0) {
+      return { ok: false, error: "BPM은 0보다 큰 숫자여야 합니다." };
     }
     bpm = parsedBpm;
   }
@@ -74,6 +76,11 @@ function parseSongForm(formData: FormData): ParsedSong {
       !newCategoryClassification.trim())
   ) {
     return { ok: false, error: "새 카테고리명과 분류를 모두 입력해주세요." };
+  }
+
+  const musicVideoUrl = asNullableString(formData.get("music_video_url"));
+  if (musicVideoUrl && !isYoutubeUrl(musicVideoUrl)) {
+    return { ok: false, error: "올바른 유튜브 링크가 아닙니다." };
   }
 
   const categoryIds = formData
@@ -102,6 +109,7 @@ function parseSongForm(formData: FormData): ParsedSong {
       bpm,
       genre: asNullableString(formData.get("genre")),
       remarks: asNullableString(formData.get("remarks")),
+      music_video_url: musicVideoUrl,
     },
     categoryIds,
     newCategoryName: hasNewCategory ? (newCategoryName as string).trim() : null,

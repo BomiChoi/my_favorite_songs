@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { NEW_OPTION_VALUE } from "@/app/admin/_lib/constants";
+import { DateInput } from "@/app/admin/_lib/date-input";
 import { GENDER_LABEL } from "@/lib/labels";
 
 type AgencyOption = { id: string; name: string };
@@ -22,6 +23,10 @@ type ArtistFormProps = {
     agency_id: string | null;
     debut_date: string | null;
     remarks: string | null;
+    fandom: string | null;
+    official_color: string | null;
+    official_color_code: string | null;
+    lightstick: string | null;
   };
 };
 
@@ -108,12 +113,10 @@ export function ArtistForm({
         <label htmlFor="birth_date" className={labelClass}>
           생일
         </label>
-        <input
+        <DateInput
           id="birth_date"
           name="birth_date"
-          type="date"
-          defaultValue={defaultValues?.birth_date ?? ""}
-          className={inputClass}
+          defaultValue={defaultValues?.birth_date}
         />
       </div>
 
@@ -159,11 +162,62 @@ export function ArtistForm({
         <label htmlFor="debut_date" className={labelClass}>
           데뷔일
         </label>
-        <input
+        <DateInput
           id="debut_date"
           name="debut_date"
-          type="date"
-          defaultValue={defaultValues?.debut_date ?? ""}
+          defaultValue={defaultValues?.debut_date}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="fandom" className={labelClass}>
+          팬덤
+        </label>
+        <input
+          id="fandom"
+          name="fandom"
+          type="text"
+          defaultValue={defaultValues?.fandom ?? ""}
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="official_color" className={labelClass}>
+          공식색
+        </label>
+        <input
+          id="official_color"
+          name="official_color"
+          type="text"
+          defaultValue={defaultValues?.official_color ?? ""}
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="official_color_code" className={labelClass}>
+          공식색 코드
+        </label>
+        <input
+          id="official_color_code"
+          name="official_color_code"
+          type="text"
+          placeholder="#000000"
+          defaultValue={defaultValues?.official_color_code ?? ""}
+          className={inputClass}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="lightstick" className={labelClass}>
+          응원봉
+        </label>
+        <input
+          id="lightstick"
+          name="lightstick"
+          type="text"
+          defaultValue={defaultValues?.lightstick ?? ""}
           className={inputClass}
         />
       </div>

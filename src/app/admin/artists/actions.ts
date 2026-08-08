@@ -24,6 +24,10 @@ type ParsedArtist =
         birth_date: string | null;
         debut_date: string | null;
         remarks: string | null;
+        fandom: string | null;
+        official_color: string | null;
+        official_color_code: string | null;
+        lightstick: string | null;
       };
       agencyId: string | null;
       newAgencyName: string | null;
@@ -61,6 +65,11 @@ function parseArtistForm(formData: FormData): ParsedArtist {
     return { ok: false, error: "새 기획사 이름을 입력해주세요." };
   }
 
+  const officialColorCode = asNullableString(formData.get("official_color_code"));
+  if (officialColorCode && !/^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(officialColorCode)) {
+    return { ok: false, error: "공식색 코드는 #000000 형식으로 입력해주세요." };
+  }
+
   return {
     ok: true,
     value: {
@@ -71,6 +80,10 @@ function parseArtistForm(formData: FormData): ParsedArtist {
       birth_date: asNullableString(formData.get("birth_date")),
       debut_date: asNullableString(formData.get("debut_date")),
       remarks: asNullableString(formData.get("remarks")),
+      fandom: asNullableString(formData.get("fandom")),
+      official_color: asNullableString(formData.get("official_color")),
+      official_color_code: officialColorCode,
+      lightstick: asNullableString(formData.get("lightstick")),
     },
     agencyId:
       !isNewAgency && typeof agencyIdRaw === "string" && agencyIdRaw

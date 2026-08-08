@@ -46,6 +46,10 @@ export type Database = {
           agency_id: string | null;
           type: Database["public"]["Enums"]["artist_type"];
           remarks: string | null;
+          fandom: string | null;
+          official_color: string | null;
+          official_color_code: string | null;
+          lightstick: string | null;
           created_at: string;
         };
         Insert: {
@@ -58,6 +62,10 @@ export type Database = {
           agency_id?: string | null;
           type: Database["public"]["Enums"]["artist_type"];
           remarks?: string | null;
+          fandom?: string | null;
+          official_color?: string | null;
+          official_color_code?: string | null;
+          lightstick?: string | null;
           created_at?: string;
         };
         Update: {
@@ -70,6 +78,10 @@ export type Database = {
           agency_id?: string | null;
           type?: Database["public"]["Enums"]["artist_type"];
           remarks?: string | null;
+          fandom?: string | null;
+          official_color?: string | null;
+          official_color_code?: string | null;
+          lightstick?: string | null;
           created_at?: string;
         };
         Relationships: [
@@ -219,6 +231,7 @@ export type Database = {
           bpm: number | null;
           genre: string | null;
           remarks: string | null;
+          music_video_url: string | null;
           created_at: string;
         };
         Insert: {
@@ -230,6 +243,7 @@ export type Database = {
           bpm?: number | null;
           genre?: string | null;
           remarks?: string | null;
+          music_video_url?: string | null;
           created_at?: string;
         };
         Update: {
@@ -241,6 +255,7 @@ export type Database = {
           bpm?: number | null;
           genre?: string | null;
           remarks?: string | null;
+          music_video_url?: string | null;
           created_at?: string;
         };
         Relationships: [

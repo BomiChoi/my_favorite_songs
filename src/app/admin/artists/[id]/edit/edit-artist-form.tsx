@@ -17,6 +17,10 @@ type Artist = {
   agency_id: string | null;
   debut_date: string | null;
   remarks: string | null;
+  fandom: string | null;
+  official_color: string | null;
+  official_color_code: string | null;
+  lightstick: string | null;
 };
 
 export function EditArtistForm({

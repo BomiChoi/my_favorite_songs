@@ -1,5 +1,7 @@
 "use client";
 
+import { DateInput } from "@/app/admin/_lib/date-input";
+
 type AgencyFormProps = {
   formAction: (formData: FormData) => void;
   error: string | null;
@@ -56,12 +58,10 @@ export function AgencyForm({
         <label htmlFor="founded_date" className={labelClass}>
           설립일
         </label>
-        <input
+        <DateInput
           id="founded_date"
           name="founded_date"
-          type="date"
-          defaultValue={defaultValues?.founded_date ?? ""}
-          className={inputClass}
+          defaultValue={defaultValues?.founded_date}
         />
       </div>
 

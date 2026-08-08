@@ -33,7 +33,9 @@ export default async function EditSongPage({
   ] = await Promise.all([
     supabase
       .from("songs")
-      .select("id, title, artist_id, lyrics, song_key, bpm, genre, remarks")
+      .select(
+        "id, title, artist_id, lyrics, song_key, bpm, genre, remarks, music_video_url",
+      )
       .eq("id", id)
       .single(),
     supabase

@@ -2,7 +2,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { toggleArtistFavorite } from "@/app/actions";
+import { toggleAlbumFavorite, toggleArtistFavorite, toggleSongFavorite } from "@/app/actions";
+import { FavoriteButton } from "@/app/favorite-button";
 import { ARTIST_TYPE_LABEL, GENDER_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
@@ -21,13 +22,14 @@ export default async function ArtistDetailPage({
   const [
     { data: artist },
     { data: albums },
+    { data: songs },
     { data: groupMembersRaw },
     { data: allArtists },
   ] = await Promise.all([
     supabase
       .from("artists")
       .select(
-        "id, name, real_name, type, gender, birth_date, agency_id, debut_date, remarks",
+        "id, name, real_name, type, gender, birth_date, agency_id, debut_date, remarks, fandom, official_color, official_color_code, lightstick",
       )
       .eq("id", id)
       .single(),
@@ -36,6 +38,11 @@ export default async function ArtistDetailPage({
       .select("id, title, album_type, release_date, cover_image_url")
       .eq("artist_id", id)
       .order("release_date", { ascending: false, nullsFirst: false }),
+    supabase
+      .from("songs")
+      .select("id, title, genre, bpm")
+      .eq("artist_id", id)
+      .order("title"),
     supabase.from("group_members").select("id, group_id, member_id"),
     supabase.from("artists").select("id, name"),
   ]);
@@ -43,6 +50,28 @@ export default async function ArtistDetailPage({
   if (!artist) {
     notFound();
   }
+
+  const albumIds = (albums ?? []).map((album) => album.id);
+  const songIds = (songs ?? []).map((song) => song.id);
+
+  const [{ data: albumFavs }, { data: songFavs }] = await Promise.all([
+    user && albumIds.length
+      ? supabase
+          .from("album_favorites")
+          .select("album_id")
+          .eq("user_id", user.id)
+          .in("album_id", albumIds)
+      : Promise.resolve({ data: [] as { album_id: string }[] }),
+    user && songIds.length
+      ? supabase
+          .from("song_favorites")
+          .select("song_id")
+          .eq("user_id", user.id)
+          .in("song_id", songIds)
+      : Promise.resolve({ data: [] as { song_id: string }[] }),
+  ]);
+  const favoritedAlbumIds = new Set((albumFavs ?? []).map((fav) => fav.album_id));
+  const favoritedSongIds = new Set((songFavs ?? []).map((fav) => fav.song_id));
 
   const { data: agency } = artist.agency_id
     ? await supabase
@@ -101,6 +130,22 @@ export default async function ArtistDetailPage({
           <dd>{agency?.name ?? "-"}</dd>
           <dt>데뷔일</dt>
           <dd>{artist.debut_date ?? "-"}</dd>
+          <dt>팬덤</dt>
+          <dd>{artist.fandom ?? "-"}</dd>
+          <dt>공식색</dt>
+          <dd>{artist.official_color ?? "-"}</dd>
+          <dt>공식색 코드</dt>
+          <dd className="flex items-center gap-1.5">
+            {artist.official_color_code ? (
+              <span
+                className="inline-block h-3 w-3 shrink-0 rounded-full border border-zinc-300 dark:border-zinc-600"
+                style={{ backgroundColor: artist.official_color_code }}
+              />
+            ) : null}
+            {artist.official_color_code ?? "-"}
+          </dd>
+          <dt>응원봉</dt>
+          <dd>{artist.lightstick ?? "-"}</dd>
           {artist.remarks ? (
             <>
               <dt>비고</dt>
@@ -174,33 +219,102 @@ export default async function ArtistDetailPage({
         ) : (
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
             {(albums ?? []).map((album) => (
-              <Link
-                key={album.id}
-                href={`/albums/${album.id}`}
-                className="flex flex-col gap-2"
-              >
-                <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
-                  {album.cover_image_url ? (
-                    <Image
-                      src={album.cover_image_url}
-                      alt={album.title}
-                      fill
-                      unoptimized
-                      className="object-cover"
-                    />
-                  ) : null}
+              <div key={album.id} className="relative flex flex-col gap-2">
+                <Link
+                  href={`/albums/${album.id}`}
+                  className="flex flex-col gap-2"
+                >
+                  <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
+                    {album.cover_image_url ? (
+                      <Image
+                        src={album.cover_image_url}
+                        alt={album.title}
+                        fill
+                        unoptimized
+                        className="object-cover"
+                      />
+                    ) : null}
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="truncate text-sm font-medium text-black dark:text-zinc-50">
+                      {album.title}
+                    </span>
+                    <span className="truncate text-xs text-zinc-500 dark:text-zinc-500">
+                      {album.album_type}
+                    </span>
+                  </div>
+                </Link>
+                <div className="absolute right-2 top-2">
+                  <FavoriteButton
+                    isFavorited={favoritedAlbumIds.has(album.id)}
+                    isLoggedIn={Boolean(user)}
+                    toggleAction={toggleAlbumFavorite.bind(
+                      null,
+                      album.id,
+                      favoritedAlbumIds.has(album.id),
+                    )}
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-white/90 text-base leading-none shadow dark:bg-black/70 dark:text-zinc-50"
+                  />
                 </div>
-                <div className="flex flex-col">
-                  <span className="truncate text-sm font-medium text-black dark:text-zinc-50">
-                    {album.title}
-                  </span>
-                  <span className="truncate text-xs text-zinc-500 dark:text-zinc-500">
-                    {album.album_type}
-                  </span>
-                </div>
-              </Link>
+              </div>
             ))}
           </div>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-3">
+        <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
+          곡
+        </h2>
+        {(songs ?? []).length === 0 ? (
+          <p className="text-sm text-zinc-500 dark:text-zinc-500">
+            등록된 곡이 없습니다.
+          </p>
+        ) : (
+          <table className="w-full max-w-2xl border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
+                <th className="py-2 font-medium"></th>
+                <th className="py-2 font-medium">곡 제목</th>
+                <th className="py-2 font-medium">장르</th>
+                <th className="py-2 font-medium">BPM</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(songs ?? []).map((song) => (
+                <tr
+                  key={song.id}
+                  className="border-b border-zinc-100 dark:border-zinc-900"
+                >
+                  <td className="py-2">
+                    <FavoriteButton
+                      isFavorited={favoritedSongIds.has(song.id)}
+                      isLoggedIn={Boolean(user)}
+                      toggleAction={toggleSongFavorite.bind(
+                        null,
+                        song.id,
+                        favoritedSongIds.has(song.id),
+                      )}
+                    />
+                  </td>
+                  <td className="py-2">
+                    <Link
+                      href={`/songs/${song.id}`}
+                      className="text-black hover:underline dark:text-zinc-50"
+                    >
+                      {song.title}
+                    </Link>
+                  </td>
+                  <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                    {song.genre ?? "-"}
+                  </td>
+                  <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                    {song.bpm ?? "-"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </div>
     </div>

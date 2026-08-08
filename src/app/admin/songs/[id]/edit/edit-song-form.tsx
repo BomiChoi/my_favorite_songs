@@ -16,6 +16,7 @@ type Song = {
   bpm: number | null;
   genre: string | null;
   remarks: string | null;
+  music_video_url: string | null;
   categoryIds: string[];
   scoresByAttributeId: Record<string, number>;
 };

@@ -24,6 +24,7 @@ type SongFormProps = {
     bpm: number | null;
     genre: string | null;
     remarks: string | null;
+    music_video_url: string | null;
     categoryIds: string[];
     scoresByAttributeId: Record<string, number>;
   };
@@ -129,7 +130,8 @@ export function SongForm({
           id="bpm"
           name="bpm"
           type="number"
-          min={1}
+          min={0}
+          step="any"
           defaultValue={defaultValues?.bpm ?? ""}
           className={inputClass}
         />
@@ -251,6 +253,20 @@ export function SongForm({
           ))
         )}
       </fieldset>
+
+      <div className="flex flex-col gap-1">
+        <label htmlFor="music_video_url" className={labelClass}>
+          뮤직비디오 링크 (유튜브)
+        </label>
+        <input
+          id="music_video_url"
+          name="music_video_url"
+          type="url"
+          placeholder="https://www.youtube.com/watch?v=..."
+          defaultValue={defaultValues?.music_video_url ?? ""}
+          className={inputClass}
+        />
+      </div>
 
       <div className="flex flex-col gap-1">
         <label htmlFor="lyrics" className={labelClass}>
