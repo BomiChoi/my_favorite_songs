@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { toggleAlbumFavorite } from "@/app/actions";
 import { FavoriteButton } from "@/app/favorite-button";
+import { getPage, paginate, Pagination } from "@/app/pagination";
 import { SortableTh, sortByField, toParamsRecord, type SortDir } from "@/app/sortable-th";
 import { createClient } from "@/lib/supabase/server";
 
@@ -18,6 +19,8 @@ export default async function AlbumsPage({
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const artistFilter = typeof params.artist === "string" ? params.artist : "";
   const yearFilter = typeof params.year === "string" ? params.year : "";
+  const albumTypeFilter =
+    typeof params.album_type === "string" ? params.album_type : "";
   const view = params.view === "table" ? "table" : "grid";
   const sortField = typeof params.sort === "string" ? params.sort : "";
   const sortDir: SortDir =
@@ -63,9 +66,13 @@ export default async function AlbumsPage({
         .filter((year): year is number => year !== null),
     ),
   ].sort((a, b) => b - a);
+  const albumTypeOptions = [
+    ...new Set(allAlbums.map((album) => album.album_type).filter(Boolean)),
+  ].sort((a, b) => a.localeCompare(b, "ko"));
 
   const filteredAlbums = allAlbums.filter((album) => {
     if (artistFilter && album.artist_id !== artistFilter) return false;
+    if (albumTypeFilter && album.album_type !== albumTypeFilter) return false;
     if (yearFilter) {
       const year = album.release_date
         ? new Date(album.release_date).getFullYear().toString()
@@ -95,8 +102,12 @@ export default async function AlbumsPage({
     }
   });
 
-  const hasActiveFilter = Boolean(q || artistFilter || yearFilter);
+  const hasActiveFilter = Boolean(
+    q || artistFilter || yearFilter || albumTypeFilter,
+  );
   const paramsRecord = toParamsRecord(params);
+  const page = getPage(params);
+  const pagedAlbums = paginate(sortedAlbums, page);
 
   function buildViewHref(nextView: "grid" | "table"): string {
     const p = new URLSearchParams(paramsRecord);
@@ -146,6 +157,27 @@ export default async function AlbumsPage({
             {artistOptions.map((artist) => (
               <option key={artist.id} value={artist.id}>
                 {artist.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="album_type"
+            className="text-sm text-zinc-700 dark:text-zinc-300"
+          >
+            앨범종류
+          </label>
+          <select
+            id="album_type"
+            name="album_type"
+            defaultValue={albumTypeFilter}
+            className={inputClass}
+          >
+            <option value="">전체</option>
+            {albumTypeOptions.map((type) => (
+              <option key={type} value={type}>
+                {type}
               </option>
             ))}
           </select>
@@ -260,7 +292,7 @@ export default async function AlbumsPage({
             </tr>
           </thead>
           <tbody>
-            {sortedAlbums.map((album) => (
+            {pagedAlbums.map((album) => (
               <tr
                 key={album.id}
                 className="border-b border-zinc-100 dark:border-zinc-900"
@@ -304,7 +336,7 @@ export default async function AlbumsPage({
         </table>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {sortedAlbums.map((album) => (
+          {pagedAlbums.map((album) => (
             <div key={album.id} className="relative flex flex-col gap-2">
               <Link href={`/albums/${album.id}`} className="flex flex-col gap-2">
                 <div className="relative aspect-square w-full overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
@@ -344,6 +376,15 @@ export default async function AlbumsPage({
           ))}
         </div>
       )}
+
+      {filteredAlbums.length > 0 ? (
+        <Pagination
+          page={page}
+          total={filteredAlbums.length}
+          basePath="/albums"
+          params={paramsRecord}
+        />
+      ) : null}
     </div>
   );
 }

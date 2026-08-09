@@ -7,12 +7,19 @@ import { toggleSongFavorite } from "@/app/actions";
 import { createClient } from "@/lib/supabase/server";
 import { getYoutubeVideoId } from "@/lib/youtube";
 
+import { LyricsSection } from "./lyrics-section";
+
 export default async function SongDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id } = await params;
+  const searchParamsValue = await searchParams;
+  const albumParam =
+    typeof searchParamsValue.album === "string" ? searchParamsValue.album : "";
   const supabase = await createClient();
 
   const {
@@ -124,7 +131,7 @@ export default async function SongDetailPage({
   const { data: albumsRaw } = albumIds.length
     ? await supabase
         .from("albums")
-        .select("id, title, artist_id, cover_image_url")
+        .select("id, title, artist_id, cover_image_url, release_date")
         .in("id", albumIds)
     : { data: [] };
   const albumArtistIds = [
@@ -137,6 +144,25 @@ export default async function SongDetailPage({
     (albumArtists ?? []).map((artist) => [artist.id, artist.name]),
   );
   const albumById = new Map((albumsRaw ?? []).map((album) => [album.id, album]));
+
+  const tracksList = tracksRaw ?? [];
+  const validAlbumParam = tracksList.some((track) => track.album_id === albumParam)
+    ? albumParam
+    : "";
+  const earliestAlbumId = tracksList.length
+    ? [...tracksList].sort((a, b) => {
+        const dateA = albumById.get(a.album_id)?.release_date;
+        const dateB = albumById.get(b.album_id)?.release_date;
+        if (dateA && dateB) return dateA.localeCompare(dateB);
+        if (dateA) return -1;
+        if (dateB) return 1;
+        return 0;
+      })[0].album_id
+    : null;
+  const mainAlbumId = validAlbumParam || earliestAlbumId;
+  const mainTrack = tracksList.find((track) => track.album_id === mainAlbumId) ?? null;
+  const mainAlbumInfo = mainTrack ? albumById.get(mainTrack.album_id) : null;
+  const otherTracks = tracksList.filter((track) => track.album_id !== mainAlbumId);
 
   const lyricistCredits = (lyricistsRaw ?? []).map((credit) => ({
     id: credit.artist_id,
@@ -172,119 +198,103 @@ export default async function SongDetailPage({
 
   return (
     <div className="flex flex-1 flex-col gap-6 px-6 py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
-          {song.title}
-        </h1>
-        {artist ? (
-          <Link
-            href={`/artists/${artist.id}`}
-            className="text-zinc-600 hover:underline dark:text-zinc-400"
-          >
-            {artist.name}
-          </Link>
-        ) : null}
-        {user ? (
-          <form action={toggleSongFavorite.bind(null, id, isFavorited)}>
-            <button
-              type="submit"
-              className="mt-1 w-fit rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-black dark:border-zinc-700 dark:text-zinc-50"
+      <div className="flex flex-col gap-4 sm:flex-row">
+        <div className="relative aspect-square w-full max-w-xs shrink-0 overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
+          {mainAlbumInfo?.cover_image_url ? (
+            <Image
+              src={mainAlbumInfo.cover_image_url}
+              alt={mainAlbumInfo.title}
+              fill
+              unoptimized
+              className="object-cover"
+            />
+          ) : null}
+        </div>
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold text-black dark:text-zinc-50">
+            {song.title}
+          </h1>
+          {artist ? (
+            <Link
+              href={`/artists/${artist.id}`}
+              className="text-zinc-600 hover:underline dark:text-zinc-400"
             >
-              {isFavorited ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
-            </button>
-          </form>
-        ) : (
-          <Link
-            href="/login"
-            className="mt-1 w-fit text-sm text-zinc-500 underline dark:text-zinc-500"
-          >
-            로그인하면 즐겨찾기할 수 있어요
-          </Link>
-        )}
+              {artist.name}
+            </Link>
+          ) : null}
+          {user ? (
+            <form action={toggleSongFavorite.bind(null, id, isFavorited)}>
+              <button
+                type="submit"
+                className="mt-1 w-fit rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-black dark:border-zinc-700 dark:text-zinc-50"
+              >
+                {isFavorited ? "★ 즐겨찾기됨" : "☆ 즐겨찾기"}
+              </button>
+            </form>
+          ) : (
+            <Link
+              href="/login"
+              className="mt-1 w-fit text-sm text-zinc-500 underline dark:text-zinc-500"
+            >
+              로그인하면 즐겨찾기할 수 있어요
+            </Link>
+          )}
+          <dl className="grid grid-cols-[auto_1fr] mt-1 gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+            <dt>앨범</dt>
+            <dd>
+              {mainAlbumInfo ? (<>
+                <Link
+                  href={`/albums/${mainAlbumInfo.id}`}
+                  className="text-black hover:underline dark:text-zinc-50"
+                >
+                  {mainAlbumInfo?.title ?? "-"}
+                </Link>
+                {mainTrack?.is_title ? (
+                  <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-xs text-white dark:bg-white dark:text-black">
+                    타이틀
+                  </span>
+                ) : null}
+              </>) : ("-")}
+            </dd>
+            <dt>발매일</dt>
+            <dd>{mainAlbumInfo?.release_date ?? "-"}</dd>
+            <dt>장르</dt>
+            <dd>{song.genre ?? "-"}</dd>
+            <dt>조성</dt>
+            <dd>{song.song_key ?? "-"}</dd>
+            <dt>BPM</dt>
+            <dd>{song.bpm ?? "-"}</dd>
+            <dt>카테고리</dt>
+            <dd>
+              {(categories ?? []).length > 0
+                ? (categories ?? [])
+                    .map((category) => `${category.classification} · ${category.name}`)
+                    .join(", ")
+                : "-"}
+            </dd>
+            {scores.map((entry) => (
+              <Fragment key={entry.name}>
+                <dt>{entry.name}</dt>
+                <dd>{entry.score}</dd>
+              </Fragment>
+            ))}
+            {song.remarks ? (
+              <>
+                <dt>비고</dt>
+                <dd className="whitespace-pre-line">{song.remarks}</dd>
+              </>
+            ) : null}
+          </dl>
+        </div>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
-        <dt>조성</dt>
-        <dd>{song.song_key ?? "-"}</dd>
-        <dt>BPM</dt>
-        <dd>{song.bpm ?? "-"}</dd>
-        <dt>장르</dt>
-        <dd>{song.genre ?? "-"}</dd>
-        {lyricistCredits.length > 0 ? (
-          <>
-            <dt>작사</dt>
-            <dd>{renderCredits(lyricistCredits)}</dd>
-          </>
-        ) : null}
-        {composerCredits.length > 0 ? (
-          <>
-            <dt>작곡</dt>
-            <dd>{renderCredits(composerCredits)}</dd>
-          </>
-        ) : null}
-        {arrangerCredits.length > 0 ? (
-          <>
-            <dt>편곡</dt>
-            <dd>{renderCredits(arrangerCredits)}</dd>
-          </>
-        ) : null}
-        <dt>카테고리</dt>
-        <dd>
-          {(categories ?? []).length > 0
-            ? (categories ?? [])
-                .map((category) => `${category.classification} · ${category.name}`)
-                .join(", ")
-            : "-"}
-        </dd>
-        {scores.map((entry) => (
-          <Fragment key={entry.name}>
-            <dt>{entry.name}</dt>
-            <dd>{entry.score}</dd>
-          </Fragment>
-        ))}
-        {song.remarks ? (
-          <>
-            <dt>비고</dt>
-            <dd className="whitespace-pre-line">{song.remarks}</dd>
-          </>
-        ) : null}
-      </dl>
-
-      {song.music_video_url ? (
-        <div className="flex flex-col gap-2">
+      {otherTracks.length > 0 ? (
+        <div className="flex flex-col gap-3">
           <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
-            뮤직비디오
-          </h2>
-          {musicVideoId ? (
-            <div className="relative aspect-video w-full max-w-xl overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
-              <iframe
-                src={`https://www.youtube.com/embed/${musicVideoId}`}
-                title={`${song.title} 뮤직비디오`}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="absolute inset-0 h-full w-full"
-              />
-            </div>
-          ) : (
-            <a
-              href={song.music_video_url}
-              target="_blank"
-              rel="noreferrer"
-              className="w-fit text-sm text-black underline dark:text-zinc-50"
-            >
-              뮤직비디오 링크 보기
-            </a>
-          )}
-        </div>
-      ) : null}
-
-      {(tracksRaw ?? []).length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
-            수록 앨범
+            기타 수록 앨범
           </h2>
           <ul className="flex flex-col gap-3 text-sm">
-            {(tracksRaw ?? []).map((track) => {
+            {otherTracks.map((track) => {
               const albumInfo = albumById.get(track.album_id);
               return (
                 <li key={track.album_id} className="flex items-center gap-3">
@@ -333,14 +343,61 @@ export default async function SongDetailPage({
         </div>
       ) : null}
 
-      {song.lyrics ? (
+      {song.lyrics ? <LyricsSection lyrics={song.lyrics} /> : null}
+
+      {song.music_video_url ? (
         <div className="flex flex-col gap-2">
           <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
-            가사
+            뮤직비디오
           </h2>
-          <p className="whitespace-pre-line text-sm text-zinc-700 dark:text-zinc-300">
-            {song.lyrics}
-          </p>
+          {musicVideoId ? (
+            <div className="relative aspect-video w-full max-w-xl overflow-hidden rounded-md bg-zinc-200 dark:bg-zinc-800">
+              <iframe
+                src={`https://www.youtube.com/embed/${musicVideoId}`}
+                title={`${song.title} 뮤직비디오`}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowFullScreen
+                className="absolute inset-0 h-full w-full"
+              />
+            </div>
+          ) : (
+            <a
+              href={song.music_video_url}
+              target="_blank"
+              rel="noreferrer"
+              className="w-fit text-sm text-black underline dark:text-zinc-50"
+            >
+              뮤직비디오 링크 보기
+            </a>
+          )}
+        </div>
+      ) : null}
+
+      {lyricistCredits.length + composerCredits.length + arrangerCredits.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
+            작사/작곡/편곡
+          </h2>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+            {lyricistCredits.length > 0 ? (
+              <>
+                <dt>작사</dt>
+                <dd>{renderCredits(lyricistCredits)}</dd>
+              </>
+            ) : null}
+            {composerCredits.length > 0 ? (
+              <>
+                <dt>작곡</dt>
+                <dd>{renderCredits(composerCredits)}</dd>
+              </>
+            ) : null}
+            {arrangerCredits.length > 0 ? (
+              <>
+                <dt>편곡</dt>
+                <dd>{renderCredits(arrangerCredits)}</dd>
+              </>
+            ) : null}
+          </dl>
         </div>
       ) : null}
     </div>

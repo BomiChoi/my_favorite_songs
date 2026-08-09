@@ -7,7 +7,10 @@ export default async function ClassificationPage() {
   const [{ data: songs }, { data: artists }, { data: attributes }, { data: songAttributes }] =
     await Promise.all([
       supabase.from("songs").select("id, title, artist_id"),
-      supabase.from("artists").select("id, name").order("name"),
+      supabase
+        .from("artists")
+        .select("id, name, official_color_code")
+        .order("name"),
       supabase.from("attributes").select("id, name").order("name"),
       supabase.from("song_attributes").select("song_id, attribute_id, score"),
     ]);

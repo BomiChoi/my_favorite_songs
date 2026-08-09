@@ -3,19 +3,29 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-type Artist = { id: string; name: string };
+type Artist = { id: string; name: string; official_color_code: string | null };
 type Song = { id: string; title: string; artist_id: string };
 type Attribute = { id: string; name: string };
 type SongAttribute = { song_id: string; attribute_id: string; score: number };
 
-// Validated categorical palette, slot 1 (see dataviz skill: references/palette.md).
-const SERIES_FILL = "fill-[#2a78d6] dark:fill-[#3987e5]";
+const DEFAULT_DOT_COLOR = "#000000";
+const SURFACE_LIGHT = "#fcfcfb";
 
 const MARGIN = 44;
 const PLOT_SIZE = 420;
 const SIZE = PLOT_SIZE + MARGIN * 2;
 const CENTER = MARGIN + PLOT_SIZE / 2;
 const SCALE_MAX = 50;
+const EXPORT_TITLE_HEIGHT = 32;
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
 
 const DEFAULT_X_ATTRIBUTE = "청량-다크 점수";
 const DEFAULT_Y_ATTRIBUTE = "신남-아련 점수";
@@ -95,9 +105,13 @@ export function ClassificationChart({
   }, [songs, selectedArtistId, xAttributeId, yAttributeId, flipX, flipY, scoresBySongId]);
 
   // Greedily push a point's title label downward until it no longer overlaps
-  // an already-placed label, so titles stay readable when points cluster.
+  // an already-placed label OR any point's dot, so titles stay readable and
+  // never sit on top of a marker when points cluster.
   const labelYById = useMemo(() => {
-    const LABEL_HEIGHT = 14;
+    const LABEL_STEP = 8;
+    const DOT_HALF_SIZE = 6;
+    const LABEL_GAP = 6;
+
     const items = plotted
       .map((point) => ({
         id: point.id,
@@ -108,31 +122,54 @@ export function ClassificationChart({
       }))
       .sort((a, b) => a.py - b.py || a.px - b.px);
 
+    const dotBoxes = items.map((item) => ({
+      id: item.id,
+      x1: item.px - DOT_HALF_SIZE,
+      x2: item.px + DOT_HALF_SIZE,
+      y1: item.py - DOT_HALF_SIZE,
+      y2: item.py + DOT_HALF_SIZE,
+    }));
+
     const placed: { x1: number; x2: number; y1: number; y2: number }[] = [];
     const result = new Map<string, number>();
     for (const item of items) {
-      let labelY = item.py;
       const x1 = item.x1;
       const x2 = x1 + item.width;
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const y1 = labelY - LABEL_HEIGHT / 2;
-        const y2 = labelY + LABEL_HEIGHT / 2;
-        const collides = placed.some(
+      const otherDotBoxes = dotBoxes.filter((box) => box.id !== item.id);
+      // Try the dot's own row first, then alternate above/below in small
+      // steps, so the label lands as close to its dot as space allows
+      // instead of always drifting away in one direction.
+      let labelY = item.py;
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const magnitude = Math.ceil(attempt / 2) * LABEL_STEP;
+        const sign = attempt % 2 === 1 ? 1 : -1;
+        const candidateY = item.py + magnitude * sign;
+        const y1 = candidateY - LABEL_GAP;
+        const y2 = candidateY + LABEL_GAP;
+        const collidesLabel = placed.some(
           (box) => x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1,
         );
-        if (!collides) break;
-        labelY += LABEL_HEIGHT;
+        const collidesDot = otherDotBoxes.some(
+          (box) => x1 < box.x2 && x2 > box.x1 && y1 < box.y2 && y2 > box.y1,
+        );
+        if (!collidesLabel && !collidesDot) {
+          labelY = candidateY;
+          break;
+        }
       }
       placed.push({
         x1,
         x2,
-        y1: labelY - LABEL_HEIGHT / 2,
-        y2: labelY + LABEL_HEIGHT / 2,
+        y1: labelY - LABEL_GAP,
+        y2: labelY + LABEL_GAP,
       });
       result.set(item.id, labelY);
     }
     return result;
   }, [plotted]);
+
+  const selectedArtist = artists.find((a) => a.id === selectedArtistId);
+  const dotColor = selectedArtist?.official_color_code || DEFAULT_DOT_COLOR;
 
   const xAttribute = attributes.find((a) => a.id === xAttributeId);
   const yAttribute = attributes.find((a) => a.id === yAttributeId);
@@ -146,6 +183,123 @@ export function ClassificationChart({
   const leftLabel = flipX ? xPosLabel : (xNegLabel ?? "");
   const topLabel = flipY ? (yNegLabel ?? "") : yPosLabel;
   const bottomLabel = flipY ? yPosLabel : (yNegLabel ?? "");
+
+  // Builds a standalone SVG string with fully inline presentation attributes
+  // (no Tailwind classes, which wouldn't be available once rasterized outside
+  // the page's stylesheet) so the downloaded image renders identically to
+  // the on-screen chart, plus a title bar naming the artist.
+  function buildExportSvg(): string {
+    const bg = SURFACE_LIGHT;
+    const gridColor = "#e4e4e7";
+    const centerLineColor = "#d4d4d8";
+    const textColor = "#71717a";
+    const inkColor = "#18181b";
+    const height = SIZE + EXPORT_TITLE_HEIGHT;
+    const y = (value: number) => value + EXPORT_TITLE_HEIGHT;
+
+    const parts: string[] = [];
+    parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${height}" viewBox="0 0 ${SIZE} ${height}">`,
+    );
+    parts.push(`<rect x="0" y="0" width="${SIZE}" height="${height}" fill="${bg}" />`);
+    parts.push(
+      `<text x="${SIZE / 2}" y="20" text-anchor="middle" font-size="15" font-weight="600" fill="${inkColor}" font-family="sans-serif">${escapeXml(`${selectedArtist?.name ?? ""} 노래 분류표`)}</text>`,
+    );
+    parts.push(
+      `<rect x="${MARGIN}" y="${y(MARGIN)}" width="${PLOT_SIZE}" height="${PLOT_SIZE}" fill="none" stroke="${gridColor}" stroke-width="1" />`,
+    );
+    for (const value of [-25, 25]) {
+      parts.push(
+        `<line x1="${scaleX(value)}" x2="${scaleX(value)}" y1="${y(MARGIN)}" y2="${y(MARGIN + PLOT_SIZE)}" stroke="${gridColor}" stroke-width="1" />`,
+      );
+      parts.push(
+        `<line x1="${MARGIN}" x2="${MARGIN + PLOT_SIZE}" y1="${y(scaleY(value))}" y2="${y(scaleY(value))}" stroke="${gridColor}" stroke-width="1" />`,
+      );
+    }
+    parts.push(
+      `<line x1="${CENTER}" x2="${CENTER}" y1="${y(MARGIN)}" y2="${y(MARGIN + PLOT_SIZE)}" stroke="${centerLineColor}" stroke-width="1" />`,
+    );
+    parts.push(
+      `<line x1="${MARGIN}" x2="${MARGIN + PLOT_SIZE}" y1="${y(CENTER)}" y2="${y(CENTER)}" stroke="${centerLineColor}" stroke-width="1" />`,
+    );
+    if (rightLabel) {
+      parts.push(
+        `<text x="${MARGIN + PLOT_SIZE + 8}" y="${y(CENTER)}" dominant-baseline="middle" font-size="13" fill="${textColor}" font-family="sans-serif">${escapeXml(rightLabel)}</text>`,
+      );
+    }
+    if (leftLabel) {
+      parts.push(
+        `<text x="${MARGIN - 8}" y="${y(CENTER)}" dominant-baseline="middle" text-anchor="end" font-size="13" fill="${textColor}" font-family="sans-serif">${escapeXml(leftLabel)}</text>`,
+      );
+    }
+    if (topLabel) {
+      parts.push(
+        `<text x="${CENTER}" y="${y(MARGIN - 12)}" text-anchor="middle" font-size="13" fill="${textColor}" font-family="sans-serif">${escapeXml(topLabel)}</text>`,
+      );
+    }
+    if (bottomLabel) {
+      parts.push(
+        `<text x="${CENTER}" y="${y(MARGIN + PLOT_SIZE + 22)}" text-anchor="middle" font-size="13" fill="${textColor}" font-family="sans-serif">${escapeXml(bottomLabel)}</text>`,
+      );
+    }
+
+    for (const point of plotted) {
+      const px = scaleX(point.x);
+      const py = scaleY(point.y);
+      const labelY = labelYById.get(point.id) ?? py;
+      if (Math.abs(labelY - py) > 1) {
+        parts.push(
+          `<line x1="${px}" y1="${y(py)}" x2="${px + 6}" y2="${y(labelY)}" stroke="${centerLineColor}" stroke-width="1" />`,
+        );
+      }
+      parts.push(
+        `<circle cx="${px}" cy="${y(py)}" r="5" fill="${dotColor}" stroke="${bg}" stroke-width="2" />`,
+      );
+      parts.push(
+        `<text x="${px + 8}" y="${y(labelY)}" dominant-baseline="middle" font-size="11" fill="${inkColor}" font-family="sans-serif">${escapeXml(point.title)}</text>`,
+      );
+    }
+
+    parts.push("</svg>");
+    return parts.join("");
+  }
+
+  function handleDownload() {
+    const svgString = buildExportSvg();
+    const svgBlob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
+    const url = URL.createObjectURL(svgBlob);
+    const height = SIZE + EXPORT_TITLE_HEIGHT;
+
+    const img = new window.Image();
+    img.onload = () => {
+      const scale = 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = SIZE * scale;
+      canvas.height = height * scale;
+      const ctx = canvas.getContext("2d");
+      URL.revokeObjectURL(url);
+      if (!ctx) return;
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0, SIZE, height);
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        const safeArtistName = (selectedArtist?.name ?? "분류표").replace(
+          /[\\/:*?"<>|]/g,
+          "_",
+        );
+        link.href = downloadUrl;
+        link.download = `${safeArtistName}_노래분류표.png`;
+        link.click();
+        URL.revokeObjectURL(downloadUrl);
+      }, "image/png");
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
+  }
 
   const selectClass =
     "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50";
@@ -244,6 +398,13 @@ export function ClassificationChart({
         </p>
       ) : (
         <>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="w-fit rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-black hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-50 dark:hover:bg-zinc-900"
+          >
+            이미지로 다운로드
+          </button>
           <div className="w-full max-w-xl">
             <svg
               viewBox={`0 0 ${SIZE} ${SIZE}`}
@@ -368,7 +529,8 @@ export function ClassificationChart({
                       cy={py}
                       r={5}
                       strokeWidth={2}
-                      className={`${SERIES_FILL} stroke-[#fcfcfb] dark:stroke-[#1a1a19]`}
+                      fill={dotColor}
+                      className="stroke-[#fcfcfb] dark:stroke-[#1a1a19]"
                     />
                     <text
                       x={px + 8}

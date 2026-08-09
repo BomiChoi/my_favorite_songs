@@ -7,12 +7,29 @@ import { FavoriteButton } from "@/app/favorite-button";
 import { ARTIST_TYPE_LABEL, GENDER_LABEL } from "@/lib/labels";
 import { createClient } from "@/lib/supabase/server";
 
+const SONG_TABS = [
+  { key: "released", label: "발매" },
+  { key: "lyricist", label: "작사" },
+  { key: "composer", label: "작곡" },
+  { key: "arranger", label: "편곡" },
+] as const;
+type SongTabKey = (typeof SONG_TABS)[number]["key"];
+
 export default async function ArtistDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { id } = await params;
+  const searchParamsValue = await searchParams;
+  const songTab: SongTabKey = SONG_TABS.some(
+    (tab) => tab.key === searchParamsValue.songtab,
+  )
+    ? (searchParamsValue.songtab as SongTabKey)
+    : "released";
+
   const supabase = await createClient();
 
   const {
@@ -22,9 +39,12 @@ export default async function ArtistDetailPage({
   const [
     { data: artist },
     { data: albums },
-    { data: songs },
+    { data: releasedSongsRaw },
     { data: groupMembersRaw },
     { data: allArtists },
+    { data: lyricistRowsRaw },
+    { data: composerRowsRaw },
+    { data: arrangerRowsRaw },
   ] = await Promise.all([
     supabase
       .from("artists")
@@ -40,19 +60,102 @@ export default async function ArtistDetailPage({
       .order("release_date", { ascending: false, nullsFirst: false }),
     supabase
       .from("songs")
-      .select("id, title, genre, bpm")
+      .select("id, title, genre, bpm, artist_id")
       .eq("artist_id", id)
       .order("title"),
     supabase.from("group_members").select("id, group_id, member_id"),
     supabase.from("artists").select("id, name"),
+    supabase.from("lyricists").select("song_id").eq("artist_id", id),
+    supabase.from("composers").select("song_id").eq("artist_id", id),
+    supabase.from("arrangers").select("song_id").eq("artist_id", id),
   ]);
 
   if (!artist) {
     notFound();
   }
 
+  const artistNameById = new Map(
+    (allArtists ?? []).map((a) => [a.id, a.name]),
+  );
+
+  const creditSongIds = [
+    ...new Set([
+      ...(lyricistRowsRaw ?? []).map((r) => r.song_id),
+      ...(composerRowsRaw ?? []).map((r) => r.song_id),
+      ...(arrangerRowsRaw ?? []).map((r) => r.song_id),
+    ]),
+  ];
+  const { data: creditSongsRaw } = creditSongIds.length
+    ? await supabase
+        .from("songs")
+        .select("id, title, genre, bpm, artist_id")
+        .in("id", creditSongIds)
+    : { data: [] };
+  const creditSongById = new Map(
+    (creditSongsRaw ?? []).map((song) => [song.id, song]),
+  );
+
+  type SongRow = {
+    id: string;
+    title: string;
+    genre: string | null;
+    bpm: number | null;
+    artistId: string;
+    artistName: string;
+  };
+
+  function toSongRow(song: {
+    id: string;
+    title: string;
+    genre: string | null;
+    bpm: number | null;
+    artist_id: string;
+  }): SongRow {
+    return {
+      id: song.id,
+      title: song.title,
+      genre: song.genre,
+      bpm: song.bpm,
+      artistId: song.artist_id,
+      artistName: artistNameById.get(song.artist_id) ?? "-",
+    };
+  }
+
+  const releasedSongs: SongRow[] = (releasedSongsRaw ?? []).map(toSongRow);
+  const lyricistSongs: SongRow[] = (lyricistRowsRaw ?? [])
+    .map((row) => creditSongById.get(row.song_id))
+    .filter((song): song is NonNullable<typeof song> => Boolean(song))
+    .map(toSongRow);
+  const composerSongs: SongRow[] = (composerRowsRaw ?? [])
+    .map((row) => creditSongById.get(row.song_id))
+    .filter((song): song is NonNullable<typeof song> => Boolean(song))
+    .map(toSongRow);
+  const arrangerSongs: SongRow[] = (arrangerRowsRaw ?? [])
+    .map((row) => creditSongById.get(row.song_id))
+    .filter((song): song is NonNullable<typeof song> => Boolean(song))
+    .map(toSongRow);
+
+  const songsByTab: Record<SongTabKey, SongRow[]> = {
+    released: releasedSongs,
+    lyricist: lyricistSongs,
+    composer: composerSongs,
+    arranger: arrangerSongs,
+  };
+  const activeSongs = songsByTab[songTab];
+
+  function buildSongTabHref(tab: SongTabKey): string {
+    return tab === "released" ? `/artists/${id}` : `/artists/${id}?songtab=${tab}`;
+  }
+
   const albumIds = (albums ?? []).map((album) => album.id);
-  const songIds = (songs ?? []).map((song) => song.id);
+  const allTabSongIds = [
+    ...new Set([
+      ...releasedSongs.map((song) => song.id),
+      ...lyricistSongs.map((song) => song.id),
+      ...composerSongs.map((song) => song.id),
+      ...arrangerSongs.map((song) => song.id),
+    ]),
+  ];
 
   const [{ data: albumFavs }, { data: songFavs }] = await Promise.all([
     user && albumIds.length
@@ -62,12 +165,12 @@ export default async function ArtistDetailPage({
           .eq("user_id", user.id)
           .in("album_id", albumIds)
       : Promise.resolve({ data: [] as { album_id: string }[] }),
-    user && songIds.length
+    user && allTabSongIds.length
       ? supabase
           .from("song_favorites")
           .select("song_id")
           .eq("user_id", user.id)
-          .in("song_id", songIds)
+          .in("song_id", allTabSongIds)
       : Promise.resolve({ data: [] as { song_id: string }[] }),
   ]);
   const favoritedAlbumIds = new Set((albumFavs ?? []).map((fav) => fav.album_id));
@@ -94,21 +197,23 @@ export default async function ArtistDetailPage({
       )
     : false;
 
-  const artistNameById = new Map(
-    (allArtists ?? []).map((a) => [a.id, a.name]),
-  );
-
-  const memberNames =
+  const members =
     artist.type === "group"
       ? (groupMembersRaw ?? [])
           .filter((row) => row.group_id === id)
-          .map((row) => artistNameById.get(row.member_id) ?? "(삭제된 아티스트)")
+          .map((row) => ({
+            id: row.member_id,
+            name: artistNameById.get(row.member_id) ?? "(삭제된 아티스트)",
+          }))
       : [];
-  const groupNames =
+  const groups =
     artist.type === "solo"
       ? (groupMembersRaw ?? [])
           .filter((row) => row.member_id === id)
-          .map((row) => artistNameById.get(row.group_id) ?? "(삭제된 아티스트)")
+          .map((row) => ({
+            id: row.group_id,
+            name: artistNameById.get(row.group_id) ?? "(삭제된 아티스트)",
+          }))
       : [];
 
   return (
@@ -118,31 +223,38 @@ export default async function ArtistDetailPage({
           {artist.name}
         </h1>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-zinc-600 dark:text-zinc-400">
-          <dt>본명</dt>
-          <dd>{artist.real_name ?? "-"}</dd>
           <dt>활동유형</dt>
           <dd>{ARTIST_TYPE_LABEL[artist.type] ?? artist.type}</dd>
+          {artist.type !== "group" ? <>
+            <dt>본명</dt>
+            <dd>{artist.real_name ?? "-"}</dd>
+          </> : null}
           <dt>성별</dt>
           <dd>{artist.gender ? (GENDER_LABEL[artist.gender] ?? artist.gender) : "-"}</dd>
-          <dt>생일</dt>
-          <dd>{artist.birth_date ?? "-"}</dd>
-          <dt>기획사</dt>
+          {artist.type !== "group" ? <>
+            <dt>생일</dt>
+            <dd>{artist.birth_date ?? "-"}</dd>
+          </> : null}
+          <dt>소속사</dt>
           <dd>{agency?.name ?? "-"}</dd>
           <dt>데뷔일</dt>
           <dd>{artist.debut_date ?? "-"}</dd>
           <dt>팬덤</dt>
           <dd>{artist.fandom ?? "-"}</dd>
           <dt>공식색</dt>
-          <dd>{artist.official_color ?? "-"}</dd>
-          <dt>공식색 코드</dt>
-          <dd className="flex items-center gap-1.5">
+          <dd>
             {artist.official_color_code ? (
               <span
-                className="inline-block h-3 w-3 shrink-0 rounded-full border border-zinc-300 dark:border-zinc-600"
+                className="inline-block h-3 w-3 mr-1 shrink-0 rounded-full border border-zinc-300 dark:border-zinc-600"
                 style={{ backgroundColor: artist.official_color_code }}
               />
             ) : null}
-            {artist.official_color_code ?? "-"}
+            {artist.official_color ?? "-"}
+            {artist.official_color_code ? (
+              <span className="ml-1">
+                ({artist.official_color_code})
+              </span>
+            ) : null}
           </dd>
           <dt>응원봉</dt>
           <dd>{artist.lightstick ?? "-"}</dd>
@@ -177,14 +289,22 @@ export default async function ArtistDetailPage({
           <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
             멤버
           </h2>
-          {memberNames.length === 0 ? (
+          {members.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-500">
               등록된 멤버가 없습니다.
             </p>
           ) : (
             <ul className="flex flex-col gap-1 text-sm text-black dark:text-zinc-50">
-              {memberNames.map((name, index) => (
-                <li key={index}>{name}</li>
+              {members.map((member) => (
+                <li key={member.id}>
+                  {member.name === "(삭제된 아티스트)" ? (
+                    member.name
+                  ) : (
+                    <Link href={`/artists/${member.id}`} className="hover:underline">
+                      {member.name}
+                    </Link>
+                  )}
+                </li>
               ))}
             </ul>
           )}
@@ -194,14 +314,22 @@ export default async function ArtistDetailPage({
           <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
             소속 그룹
           </h2>
-          {groupNames.length === 0 ? (
+          {groups.length === 0 ? (
             <p className="text-sm text-zinc-500 dark:text-zinc-500">
               소속된 그룹이 없습니다.
             </p>
           ) : (
             <ul className="flex flex-col gap-1 text-sm text-black dark:text-zinc-50">
-              {groupNames.map((name, index) => (
-                <li key={index}>{name}</li>
+              {groups.map((group) => (
+                <li key={group.id}>
+                  {group.name === "(삭제된 아티스트)" ? (
+                    group.name
+                  ) : (
+                    <Link href={`/artists/${group.id}`} className="hover:underline">
+                      {group.name}
+                    </Link>
+                  )}
+                </li>
               ))}
             </ul>
           )}
@@ -266,7 +394,22 @@ export default async function ArtistDetailPage({
         <h2 className="text-lg font-semibold text-black dark:text-zinc-50">
           곡
         </h2>
-        {(songs ?? []).length === 0 ? (
+        <div className="flex gap-4 border-b border-zinc-200 text-sm dark:border-zinc-800">
+          {SONG_TABS.map((tab) => (
+            <Link
+              key={tab.key}
+              href={buildSongTabHref(tab.key)}
+              className={
+                songTab === tab.key
+                  ? "border-b-2 border-black pb-2 font-semibold text-black dark:border-zinc-50 dark:text-zinc-50"
+                  : "border-b-2 border-transparent pb-2 text-zinc-500 hover:text-black dark:text-zinc-500 dark:hover:text-zinc-50"
+              }
+            >
+              {tab.label} ({songsByTab[tab.key].length})
+            </Link>
+          ))}
+        </div>
+        {activeSongs.length === 0 ? (
           <p className="text-sm text-zinc-500 dark:text-zinc-500">
             등록된 곡이 없습니다.
           </p>
@@ -276,12 +419,13 @@ export default async function ArtistDetailPage({
               <tr className="border-b border-zinc-200 text-zinc-500 dark:border-zinc-800">
                 <th className="py-2 font-medium"></th>
                 <th className="py-2 font-medium">곡 제목</th>
+                <th className="py-2 font-medium">아티스트</th>
                 <th className="py-2 font-medium">장르</th>
                 <th className="py-2 font-medium">BPM</th>
               </tr>
             </thead>
             <tbody>
-              {(songs ?? []).map((song) => (
+              {activeSongs.map((song) => (
                 <tr
                   key={song.id}
                   className="border-b border-zinc-100 dark:border-zinc-900"
@@ -303,6 +447,11 @@ export default async function ArtistDetailPage({
                       className="text-black hover:underline dark:text-zinc-50"
                     >
                       {song.title}
+                    </Link>
+                  </td>
+                  <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                    <Link href={`/artists/${song.artistId}`} className="hover:underline">
+                      {song.artistName}
                     </Link>
                   </td>
                   <td className="py-2 text-zinc-600 dark:text-zinc-400">

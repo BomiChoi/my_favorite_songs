@@ -41,6 +41,7 @@ export function SortableTh({
   sortDir,
   basePath,
   params,
+  className,
 }: {
   label: string;
   field: string;
@@ -48,6 +49,7 @@ export function SortableTh({
   sortDir: SortDir;
   basePath: string;
   params: Record<string, string>;
+  className?: string;
 }) {
   const isActive = sortField === field;
   const nextDir: SortDir = !isActive
@@ -71,7 +73,7 @@ export function SortableTh({
   const indicator = isActive && sortDir ? (sortDir === "asc" ? " ▲" : " ▼") : "";
 
   return (
-    <th className="py-2 font-medium">
+    <th className={`py-2 font-medium${className ? ` ${className}` : ""}`}>
       <Link href={href} className="hover:underline">
         {label}
         {indicator}
