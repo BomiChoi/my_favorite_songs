@@ -41,6 +41,12 @@ export async function NavBar() {
           <Link href="/classification" className={navLinkClass}>
             노래 분류표
           </Link>
+          <Link href="/daily-song" className={navLinkClass}>
+            오늘의 추천곡
+          </Link>
+          <Link href="/lyrics-quiz" className={navLinkClass}>
+            가사 퀴즈
+          </Link>
         </nav>
 
         <nav className="flex flex-wrap items-center gap-3 text-sm">
