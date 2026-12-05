@@ -1,9 +1,17 @@
 import ExcelJS from "exceljs";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 import { createClient } from "@/lib/supabase/server";
 
-export async function GET() {
+import { buildAlbumDisplay, filterAndSortSongs, parseSongListQuery } from "../song-list";
+
+// 곡 관리 화면의 필터/정렬 조건(q, artist, genre, category, sort, dir)을 그대로 받아
+// 화면과 같은 목록·순서로 내려준다.
+export async function GET(request: NextRequest) {
+  const listQuery = parseSongListQuery(
+    (key) => request.nextUrl.searchParams.get(key) ?? undefined,
+  );
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -53,13 +61,22 @@ export async function GET() {
 
   const artistNameById = new Map((artists ?? []).map((a) => [a.id, a.name]));
   const categoryById = new Map((categories ?? []).map((c) => [c.id, c]));
+  // 엑셀에는 "분류:이름"으로, 정렬은 화면과 같게 이름만으로 한다.
+  const categoryLabelsBySongId = new Map<string, string[]>();
   const categoryNamesBySongId = new Map<string, string[]>();
+  const categoryIdsBySongId = new Map<string, string[]>();
   for (const row of songCategoriesRaw ?? []) {
+    const ids = categoryIdsBySongId.get(row.song_id) ?? [];
+    ids.push(row.category_id);
+    categoryIdsBySongId.set(row.song_id, ids);
     const category = categoryById.get(row.category_id);
     if (!category) continue;
-    const list = categoryNamesBySongId.get(row.song_id) ?? [];
-    list.push(`${category.classification}:${category.name}`);
-    categoryNamesBySongId.set(row.song_id, list);
+    const labels = categoryLabelsBySongId.get(row.song_id) ?? [];
+    labels.push(`${category.classification}:${category.name}`);
+    categoryLabelsBySongId.set(row.song_id, labels);
+    const names = categoryNamesBySongId.get(row.song_id) ?? [];
+    names.push(category.name);
+    categoryNamesBySongId.set(row.song_id, names);
   }
 
   const attributeList = attributes ?? [];
@@ -70,33 +87,7 @@ export async function GET() {
     scoresBySongId.set(row.song_id, entry);
   }
 
-  const albumById = new Map((albums ?? []).map((a) => [a.id, a]));
-  const tracksBySongId = new Map<
-    string,
-    { album_id: string; track_number: number }[]
-  >();
-  for (const row of albumTracksRaw ?? []) {
-    const list = tracksBySongId.get(row.song_id) ?? [];
-    list.push({ album_id: row.album_id, track_number: row.track_number });
-    tracksBySongId.set(row.song_id, list);
-  }
-  function albumDisplayForSong(songId: string): string {
-    const tracks = tracksBySongId.get(songId) ?? [];
-    const sorted = [...tracks].sort((a, b) => {
-      const dateA = albumById.get(a.album_id)?.release_date;
-      const dateB = albumById.get(b.album_id)?.release_date;
-      if (dateA && dateB) return dateA.localeCompare(dateB);
-      if (dateA) return -1;
-      if (dateB) return 1;
-      return 0;
-    });
-    return sorted
-      .map(
-        (track) =>
-          `${albumById.get(track.album_id)?.title ?? ""}:${track.track_number}`,
-      )
-      .join(", ");
-  }
+  const albumDisplayForSong = buildAlbumDisplay(albums ?? [], albumTracksRaw ?? []);
 
   function orderedNamesBySongId(
     rows: { song_id: string; artist_id: string; credit_order: number }[],
@@ -146,7 +137,14 @@ export async function GET() {
   ];
   sheet.addRow(headers);
 
-  for (const song of songs ?? []) {
+  const listedSongs = filterAndSortSongs(songs ?? [], listQuery, {
+    artistNameById,
+    categoryIdsBySongId,
+    categoryNamesBySongId,
+    albumDisplayForSong,
+  });
+
+  for (const song of listedSongs) {
     const scores = scoresBySongId.get(song.id) ?? {};
     sheet.addRow([
       song.id,
@@ -156,7 +154,7 @@ export async function GET() {
       song.song_key ?? "",
       song.bpm ?? "",
       song.genre ?? "",
-      (categoryNamesBySongId.get(song.id) ?? []).join(", "),
+      (categoryLabelsBySongId.get(song.id) ?? []).join(", "),
       (lyricistNamesBySongId.get(song.id) ?? []).join(", "),
       (composerNamesBySongId.get(song.id) ?? []).join(", "),
       (arrangerNamesBySongId.get(song.id) ?? []).join(", "),

@@ -1,10 +1,11 @@
 import Link from "next/link";
 
 import { getPage, paginate, Pagination } from "@/app/pagination";
-import { SortableTh, sortByField, toParamsRecord, type SortDir } from "@/app/sortable-th";
+import { SortableTh, toParamsRecord } from "@/app/sortable-th";
 import { createClient } from "@/lib/supabase/server";
 
 import { ImportExportPanel } from "./import-export-panel";
+import { buildAlbumDisplay, filterAndSortSongs, parseSongListQuery } from "./song-list";
 
 const inputClass =
   "rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-black dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50";
@@ -15,14 +16,11 @@ export default async function AdminSongsPage({
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const params = await searchParams;
-  const q = typeof params.q === "string" ? params.q.trim() : "";
-  const artistFilter = typeof params.artist === "string" ? params.artist : "";
-  const genreFilter = typeof params.genre === "string" ? params.genre : "";
-  const categoryFilter =
-    typeof params.category === "string" ? params.category : "";
-  const sortField = typeof params.sort === "string" ? params.sort : "";
-  const sortDir: SortDir =
-    params.dir === "asc" || params.dir === "desc" ? params.dir : "";
+  const listQuery = parseSongListQuery((key) => {
+    const value = params[key];
+    return typeof value === "string" ? value : undefined;
+  });
+  const { q, artistFilter, genreFilter, categoryFilter, sortField, sortDir } = listQuery;
 
   const supabase = await createClient();
   const [
@@ -30,11 +28,15 @@ export default async function AdminSongsPage({
     { data: artists },
     { data: categories },
     { data: songCategoriesRaw },
+    { data: albums },
+    { data: albumTracksRaw },
   ] = await Promise.all([
     supabase.from("songs").select("id, title, artist_id, genre, bpm").order("title"),
     supabase.from("artists").select("id, name"),
     supabase.from("categories").select("id, name, classification").order("classification").order("name"),
     supabase.from("song_categories").select("song_id, category_id"),
+    supabase.from("albums").select("id, title, release_date"),
+    supabase.from("album_tracks").select("song_id, album_id, track_number"),
   ]);
 
   const artistNameById = new Map(
@@ -57,6 +59,8 @@ export default async function AdminSongsPage({
     }
   }
 
+  const albumDisplayForSong = buildAlbumDisplay(albums ?? [], albumTracksRaw ?? []);
+
   const allSongs = songs ?? [];
   const songArtistIds = new Set(allSongs.map((song) => song.artist_id));
   const artistOptions = (artists ?? [])
@@ -69,42 +73,19 @@ export default async function AdminSongsPage({
     ...new Set((categories ?? []).map((category) => category.classification)),
   ];
 
-  const filteredSongs = allSongs.filter((song) => {
-    if (artistFilter && song.artist_id !== artistFilter) return false;
-    if (genreFilter && song.genre !== genreFilter) return false;
-    if (
-      categoryFilter &&
-      !(categoryIdsBySongId.get(song.id) ?? []).includes(categoryFilter)
-    ) {
-      return false;
-    }
-    if (q) {
-      const artistName = artistNameById.get(song.artist_id) ?? "";
-      const haystack = `${song.title} ${artistName}`.toLowerCase();
-      if (!haystack.includes(q.toLowerCase())) return false;
-    }
-    return true;
-  });
-
-  const sortedSongs = sortByField(filteredSongs, sortField, sortDir, (song, field) => {
-    switch (field) {
-      case "title":
-        return song.title;
-      case "artist":
-        return artistNameById.get(song.artist_id) ?? "";
-      case "genre":
-        return song.genre;
-      case "bpm":
-        return song.bpm;
-      case "category":
-        return (categoryNamesBySongId.get(song.id) ?? []).join(", ");
-      default:
-        return null;
-    }
+  const sortedSongs = filterAndSortSongs(allSongs, listQuery, {
+    artistNameById,
+    categoryIdsBySongId,
+    categoryNamesBySongId,
+    albumDisplayForSong,
   });
 
   const hasActiveFilter = Boolean(q || artistFilter || genreFilter || categoryFilter);
   const paramsRecord = toParamsRecord(params);
+  // 엑셀 다운로드에는 페이지 번호를 뺀 필터/정렬 조건만 넘겨 전체 결과를 받는다.
+  const exportParams = new URLSearchParams(paramsRecord);
+  exportParams.delete("page");
+  const exportQuery = exportParams.toString();
   const page = getPage(params);
   const pagedSongs = paginate(sortedSongs, page);
 
@@ -122,7 +103,9 @@ export default async function AdminSongsPage({
         </Link>
       </div>
 
-      <ImportExportPanel />
+      <ImportExportPanel
+        exportHref={exportQuery ? `/admin/songs/export?${exportQuery}` : "/admin/songs/export"}
+      />
 
       <form className="flex flex-wrap items-end gap-3">
         <div className="flex flex-col gap-1">
@@ -229,7 +212,7 @@ export default async function AdminSongsPage({
         <p className="text-zinc-500 dark:text-zinc-500">
           등록된 곡이 없습니다.
         </p>
-      ) : filteredSongs.length === 0 ? (
+      ) : sortedSongs.length === 0 ? (
         <p className="text-zinc-500 dark:text-zinc-500">
           조건에 맞는 곡이 없습니다.
         </p>
@@ -249,6 +232,14 @@ export default async function AdminSongsPage({
                 <SortableTh
                   label="아티스트"
                   field="artist"
+                  sortField={sortField}
+                  sortDir={sortDir}
+                  basePath="/admin/songs"
+                  params={paramsRecord}
+                />
+                <SortableTh
+                  label="앨범:트랙번호"
+                  field="album"
                   sortField={sortField}
                   sortDir={sortDir}
                   basePath="/admin/songs"
@@ -294,6 +285,9 @@ export default async function AdminSongsPage({
                     {artistNameById.get(song.artist_id) ?? "-"}
                   </td>
                   <td className="py-2 text-zinc-600 dark:text-zinc-400">
+                    {albumDisplayForSong(song.id) || "-"}
+                  </td>
+                  <td className="py-2 text-zinc-600 dark:text-zinc-400">
                     {song.genre ?? "-"}
                   </td>
                   <td className="py-2 text-zinc-600 dark:text-zinc-400">
@@ -316,7 +310,7 @@ export default async function AdminSongsPage({
           </table>
           <Pagination
             page={page}
-            total={filteredSongs.length}
+            total={sortedSongs.length}
             basePath="/admin/songs"
             params={paramsRecord}
           />

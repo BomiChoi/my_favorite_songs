@@ -20,6 +20,8 @@ export function sortByField<T>(
   sortField: string,
   sortDir: SortDir,
   getValue: (item: T, field: string) => string | number | null,
+  // numeric: 문자열 속 숫자를 숫자로 비교한다 (예: "앨범:2" < "앨범:10").
+  options: { numeric?: boolean } = {},
 ): T[] {
   if (!sortField || !sortDir) return list;
   const sorted = [...list].sort((a, b) => {
@@ -29,7 +31,9 @@ export function sortByField<T>(
     if (va == null) return 1;
     if (vb == null) return -1;
     if (typeof va === "number" && typeof vb === "number") return va - vb;
-    return String(va).localeCompare(String(vb), "ko");
+    return String(va).localeCompare(String(vb), "ko", {
+      numeric: options.numeric ?? false,
+    });
   });
   return sortDir === "asc" ? sorted : sorted.reverse();
 }

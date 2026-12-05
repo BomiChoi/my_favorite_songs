@@ -1,8 +1,11 @@
-import { getRandomLyricsQuizQuestion } from "./actions";
+import { getLyricsQuizFilterOptions, getRandomLyricsQuizQuestion } from "./actions";
 import { LyricsQuiz } from "./lyrics-quiz";
 
 export default async function LyricsQuizPage() {
-  const initialQuestion = await getRandomLyricsQuizQuestion();
+  const [initialQuestion, filterOptions] = await Promise.all([
+    getRandomLyricsQuizQuestion(),
+    getLyricsQuizFilterOptions(),
+  ]);
 
   return (
     <div className="flex flex-1 flex-col gap-6 px-6 py-8">
@@ -14,7 +17,11 @@ export default async function LyricsQuizPage() {
           가사 한 줄을 보고 곡 제목을 맞혀보세요.
         </p>
       </div>
-      <LyricsQuiz initialQuestion={initialQuestion} />
+      <LyricsQuiz
+        initialQuestion={initialQuestion}
+        artists={filterOptions.artists}
+        countries={filterOptions.countries}
+      />
     </div>
   );
 }

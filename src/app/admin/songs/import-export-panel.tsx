@@ -10,7 +10,7 @@ const initialImportState: ImportState = {
   errors: [],
 };
 
-export function ImportExportPanel() {
+export function ImportExportPanel({ exportHref }: { exportHref: string }) {
   const [state, formAction, isPending] = useActionState(
     importSongsFromExcel,
     initialImportState,
@@ -20,7 +20,7 @@ export function ImportExportPanel() {
     <div className="flex flex-col gap-3 rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
       <div className="flex flex-wrap items-center gap-3">
         <a
-          href="/admin/songs/export"
+          href={exportHref}
           className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-black dark:border-zinc-700 dark:text-zinc-50"
         >
           엑셀 다운로드
